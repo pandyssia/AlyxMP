@@ -75,10 +75,15 @@ digest). So to publish a fork release:
 - `git push` works here with the user's stored GitHub sign-in (Git Credential Manager).
 
 ## Launch options the mod reads
-The launcher starts the game itself (`steam -applaunch`), so put them in `%APPDATA%\AlyxMP\settings.txt` as
-`extra=...` (the launcher passes that line on and logs the arguments it launched with).
-- `-ampdebug`: `[AMPDBG]` lines for everything the world sync does. Add `-condebug` to write the console to a file.
-- `-amplan`: LAN timing (see main.lua `LAN`, world.lua `LAN`).
+The launcher starts the game itself (`steam -applaunch`) and logs the arguments it launched with. Its Game box
+has checkboxes for the first two (`Settings.LanMode`/`DebugLog`, keys `lanmode`/`debuglog`; `Settings.LaunchExtras`
+builds the arguments). Anything else goes in `%APPDATA%\AlyxMP\settings.txt` as `extra=...`; on load,
+`-amplan`/`-ampdebug`/`-condebug` found there are moved into the checkboxes.
+- `-ampdebug -condebug` (**Debug log**): `[AMPDBG]` lines for everything the world sync does; `-condebug` writes
+  the console to `console.log`. **Save logs** (`MainForm.SaveLogs`) copies the newest `console.log` under the game
+  folder (`FindConsoleLog`; its exact location is still unconfirmed) and the launcher's log to
+  `Desktop\AlyxMP logs\<date>_<host|guest>_<name>\`.
+- `-amplan` (**LAN mode**): LAN timing (see main.lua `LAN`, world.lua `LAN`).
 - `-novr` makes the mod treat the game as NoVR (`IS_VR` in main.lua), including the game's built-in fake-VR mode.
 
 The user's sessions are "play normally with logging, send logs", not step-by-step tests: batch fixes so one

@@ -43,6 +43,10 @@ namespace AlyxMP
         readonly Button saveButton = Theme.Button("SAVE NOW");
         readonly Button bringAllButton = Theme.Button("BRING EVERYONE HERE");
         readonly Button checkpointButton = Theme.Button("RESTART CHECKPOINT");
+        readonly CheckBox lanModeCheck = Theme.Check("LAN mode");
+        readonly CheckBox debugCheck = Theme.Check("Debug log");
+        readonly Button saveLogsButton = Theme.Button("SAVE LOGS");
+        bool savingLogs;
         readonly ToolTip tips = new ToolTip();
         int selectedId;               // the player picked in the list (the list is rebuilt as pings change)
         readonly RichTextBox chatBox = Theme.LogBox();
@@ -91,7 +95,7 @@ namespace AlyxMP
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (Exception) { }
 
             BuildLayout();
-            Theme.ScaleLayout(this, new Size(900, 680));
+            Theme.ScaleLayout(this, new Size(900, 716));
             foreach (ColumnHeader col in playerList.Columns) col.Width = Theme.Px(col.Width);
             LoadSettings();
 
@@ -266,7 +270,7 @@ namespace AlyxMP
             Controls.Add(join);
 
             // game
-            var gameBox = Theme.Section("Game", new Rectangle(20, 516, 410, 148));
+            var gameBox = Theme.Section("Game", new Rectangle(20, 516, 410, 184));
             launchButton.SetBounds(14, 32, 382, 38);
             launchButton.Click += (s, e) => LaunchGame();
             resyncButton.SetBounds(14, 78, 186, 30);
@@ -280,7 +284,20 @@ namespace AlyxMP
             checkpointButton.SetBounds(210, 114, 186, 26);
             checkpointButton.Click += (s, e) => ConfirmCheckpoint();
             tips.SetToolTip(checkpointButton, "Host: everyone back to your last checkpoint (autosave).");
-            gameBox.Controls.AddRange(new Control[] { launchButton, resyncButton, leaveButton, bringAllButton, checkpointButton });
+            lanModeCheck.Location = new Point(14, 152);
+            lanModeCheck.AutoSize = true;
+            tips.SetToolTip(lanModeCheck, "For playing on your home network: other players are shown closer to live, with more " +
+                "frequent updates. Takes effect the next time you launch. Everyone should use the same setting.");
+            debugCheck.Location = new Point(118, 152);
+            debugCheck.AutoSize = true;
+            tips.SetToolTip(debugCheck, "Records everything the mod syncs in the game's console log, for bug reports. " +
+                "Takes effect the next time you launch.");
+            saveLogsButton.SetBounds(250, 148, 146, 26);
+            saveLogsButton.Click += (s, e) => SaveLogs();
+            tips.SetToolTip(saveLogsButton, "Copies the game's console log and this launcher's log into a folder on your " +
+                "desktop, ready to send.");
+            gameBox.Controls.AddRange(new Control[] { launchButton, resyncButton, leaveButton, bringAllButton, checkpointButton,
+                lanModeCheck, debugCheck, saveLogsButton });
             Controls.Add(gameBox);
 
             // players
@@ -344,8 +361,8 @@ namespace AlyxMP
             Controls.Add(chat);
 
             // log
-            var log = Theme.Section("Log", new Rectangle(450, 450, 430, 214));
-            logBox.SetBounds(10, 26, 410, 178);
+            var log = Theme.Section("Log", new Rectangle(450, 450, 430, 250));
+            logBox.SetBounds(10, 26, 410, 214);
             log.Controls.Add(logBox);
             Controls.Add(log);
         }
@@ -363,6 +380,8 @@ namespace AlyxMP
             portBox.Text = settings.Port.ToString();
             upnpCheck.Checked = settings.Upnp;
             lanCheck.Checked = settings.LanShow;
+            lanModeCheck.Checked = settings.LanMode;
+            debugCheck.Checked = settings.DebugLog;
             joinBox.Text = settings.JoinAddress;
         }
 
@@ -372,6 +391,8 @@ namespace AlyxMP
             if (int.TryParse(portBox.Text, out var port) && port > 0 && port < 65536) settings.Port = port;
             settings.Upnp = upnpCheck.Checked;
             settings.LanShow = lanCheck.Checked;
+            settings.LanMode = lanModeCheck.Checked;
+            settings.DebugLog = debugCheck.Checked;
             settings.JoinAddress = joinBox.Text.Trim();
             settings.Save();
         }
@@ -578,7 +599,7 @@ namespace AlyxMP
                 Width = screen.Width,
                 Height = screen.Height,
                 VConPort = settings.VConPort,
-                Extra = settings.ExtraArgs,
+                Extra = settings.LaunchExtras(),
             };
             try
             {
@@ -589,6 +610,81 @@ namespace AlyxMP
             {
                 AddLog("Couldn't start the game through Steam: " + e.Message, Theme.Bad);
             }
+        }
+
+        /// <summary>
+        /// Copies the game's console log (written with -condebug, which the Debug log box adds) and this launcher's
+        /// log into a new folder on the desktop, then opens it, so a play session's logs are one folder to send.
+        /// </summary>
+        void SaveLogs()
+        {
+            if (savingLogs) return;
+            savingLogs = true;
+            saveLogsButton.Enabled = false;
+            var launcherLog = logBox.Text;
+            var role = !session.Active ? "offline" : session.IsHost ? "host" : "guest";
+            var who = new string((nameBox.Text.Trim().Length > 0 ? nameBox.Text.Trim() : "player")
+                .Where(c => char.IsLetterOrDigit(c) || c == '-' || c == '_').Take(24).ToArray());
+            var folder = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+                "AlyxMP logs", $"{DateTime.Now:yyyy-MM-dd_HHmm}_{role}_{(who.Length > 0 ? who : "player")}");
+            Task.Run(() =>
+            {
+                System.IO.Directory.CreateDirectory(folder);
+                System.IO.File.WriteAllText(System.IO.Path.Combine(folder, "launcher.log"), launcherLog);
+                var console = FindConsoleLog(hla);
+                if (console == null) return (string)null;
+                // the game keeps the file open while it runs
+                using (var src = new System.IO.FileStream(console, System.IO.FileMode.Open, System.IO.FileAccess.Read,
+                    System.IO.FileShare.ReadWrite | System.IO.FileShare.Delete))
+                using (var dst = System.IO.File.Create(System.IO.Path.Combine(folder, "console.log")))
+                    src.CopyTo(dst);
+                return console;
+            }).ContinueWith(t => Ui(() =>
+            {
+                savingLogs = false;
+                saveLogsButton.Enabled = true;
+                if (t.IsFaulted)
+                {
+                    AddLog("Couldn't save the logs: " + t.Exception.GetBaseException().Message, Theme.Bad);
+                    return;
+                }
+                if (t.Result == null)
+                    AddLog("Saved this launcher's log, but found no game console log. Tick \"Debug log\", launch and play, " +
+                        "then press Save logs again.", Theme.Bad);
+                else
+                    AddLog("Saved the game's console log (" + t.Result + ") and this launcher's log.", Theme.Text);
+                AddLog("Logs are in " + folder, Theme.Accent);
+                try { System.Diagnostics.Process.Start("explorer.exe", "\"" + folder + "\""); } catch (Exception) { }
+            }));
+        }
+
+        /// <summary>
+        /// The console log -condebug writes. Where Half-Life: Alyx puts it isn't documented, so look in the
+        /// likely places, then anywhere under game\, and take the newest.
+        /// </summary>
+        static string FindConsoleLog(string hla)
+        {
+            if (string.IsNullOrEmpty(hla)) return null;
+            var found = new List<System.IO.FileInfo>();
+            foreach (var p in new[]
+            {
+                System.IO.Path.Combine(hla, "game", "hlvr", "console.log"),
+                System.IO.Path.Combine(hla, "game", "console.log"),
+                System.IO.Path.Combine(hla, "game", "bin", "win64", "console.log"),
+                System.IO.Path.Combine(hla, "console.log"),
+            })
+                if (System.IO.File.Exists(p)) found.Add(new System.IO.FileInfo(p));
+            if (found.Count == 0)
+            {
+                try
+                {
+                    foreach (var p in System.IO.Directory.EnumerateFiles(System.IO.Path.Combine(hla, "game"), "console.log",
+                        System.IO.SearchOption.AllDirectories))
+                        found.Add(new System.IO.FileInfo(p));
+                }
+                catch (Exception) { }
+            }
+            return found.OrderByDescending(f => f.LastWriteTimeUtc).Select(f => f.FullName).FirstOrDefault();
         }
 
         void SendChat()

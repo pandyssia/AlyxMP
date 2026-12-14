@@ -35,9 +35,8 @@ Bugs 1-4 are **fixed in the Lua and pass the fake-engine tests, but haven't been
 - 7: partly fixed. An item the VR events say we grabbed is tracked (`trackTaken`) and reported when it goes,
   wherever it was. Items that never pass through a hand still use the old guess.
 
-**Debug log:** add `-ampdebug` (and `-condebug`, to write the console to a file) to the launcher's
-`%APPDATA%\AlyxMP\settings.txt` as `extra=...` (the launcher starts the game itself), or send
-`amp_cfg debug 1`. It prints `[AMPDBG]` lines: every world message sent (`out ...`) and
+**Debug log:** the launcher's **Debug log** checkbox launches with `-ampdebug -condebug`; **Save logs** collects
+the console log. In a running game, `amp_cfg debug 1` also turns it on. It prints `[AMPDBG]` lines: every world message sent (`out ...`) and
 received (`in <from> <kind> ... -> <class 'name' HELD|free at <dist>> | MISSING`), every VR item event with all
 its fields, held marks, and held-back triggers.
 

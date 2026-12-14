@@ -30,13 +30,14 @@ without a headset through HLA NoVR; this fork drops that option and fixes what g
 **For LAN play**
 - **Games on your network:** hosts show up in the launcher automatically. Double-click to join, no address to
   type.
-- **LAN mode** (`-amplan`): other players are shown closer to live, with more frequent updates.
+- **LAN mode** (a launcher checkbox): other players are shown closer to live, with more frequent updates.
 - **Buttons instead of console commands**, since you can't type in a headset: **Go to them**, **Bring here**,
   **I'm stuck**, **Save now**, **Bring everyone here**, **Restart checkpoint**.
 
 **Other**
 - Setup no longer installs HLA NoVR, and the launcher always starts the game in VR.
-- A debug log (`-ampdebug`) records everything the mod syncs, for tracking down problems.
+- A **Debug log** checkbox records everything the mod syncs, and **Save logs** gathers the logs into one folder
+  to send.
 - The launcher's update check looks at this fork's releases, so an update to the original never replaces these
   fixes.
 
@@ -74,16 +75,17 @@ address).
 - Enemies are run by the host's game: everyone sees them in the same place, with the same health, and they die
   for everyone at once.
 
-## Launch options
+## Testing options
 
-Put these in `%APPDATA%\AlyxMP\settings.txt` as one line, `extra=-ampdebug -condebug -amplan` (with the
-launcher closed): the launcher starts the game itself and passes them on.
+The launcher's **Game** box has two options, which apply the next time the game starts:
 
 | Option | What it does |
 |---|---|
-| `-amplan` | LAN mode: other players shown closer to live |
-| `-ampdebug` | Logs everything the mod syncs (`[AMPDBG]` lines in the game console) |
-| `-condebug` | Writes the game console to `console.log`, to send with a bug report |
+| **LAN mode** | Other players are shown closer to live, with more frequent updates. Everyone should use the same setting. (Launch option `-amplan`.) |
+| **Debug log** | Records everything the mod syncs and writes the game's console to `console.log`, for bug reports. (`-ampdebug -condebug`.) |
+
+After playing, **Save logs** copies the game's console log and the launcher's log into a folder on your desktop,
+ready to send. Any other launch options go in `%APPDATA%\AlyxMP\settings.txt` as `extra=...`.
 
 ## Is it safe?
 

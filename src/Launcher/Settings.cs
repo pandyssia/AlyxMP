@@ -19,6 +19,8 @@ namespace AlyxMP
         public bool Windowed = true;
         public int VConPort = 29000;
         public string ExtraArgs = "";
+        public bool LanMode;                // launch with -amplan (LAN timing in the mod)
+        public bool DebugLog;               // launch with -ampdebug -condebug (sync log, console written to a file)
         public string GameDir = "";
         public bool AutoUpdate;             // install new versions by themselves (Updater)
 
@@ -53,6 +55,9 @@ namespace AlyxMP
                 if (d.TryGetValue("windowed", out v)) s.Windowed = v == "1";
                 if (d.TryGetValue("vconport", out v) && int.TryParse(v, out var vp)) s.VConPort = vp;
                 if (d.TryGetValue("extra", out v)) s.ExtraArgs = v;
+                if (d.TryGetValue("lanmode", out v)) s.LanMode = v == "1";
+                if (d.TryGetValue("debuglog", out v)) s.DebugLog = v == "1";
+                s.TakeFlagsFromExtra();
                 if (d.TryGetValue("gamedir", out v)) s.GameDir = v;
                 if (d.TryGetValue("autoupdate", out v)) s.AutoUpdate = v == "1";
                 if (d.TryGetValue("autoreload", out v)) s.AutoReload = v == "1";
@@ -65,6 +70,32 @@ namespace AlyxMP
             }
             catch (Exception) { }
             return s;
+        }
+
+        /// <summary>
+        /// The testing guide used to have these flags typed into "extra=". Turn them into the checkboxes, so they
+        /// aren't passed twice and unticking a box really turns them off.
+        /// </summary>
+        void TakeFlagsFromExtra()
+        {
+            var kept = new List<string>();
+            foreach (var arg in ExtraArgs.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (arg == "-amplan") LanMode = true;
+                else if (arg == "-ampdebug" || arg == "-condebug") DebugLog = true;
+                else kept.Add(arg);
+            }
+            ExtraArgs = string.Join(" ", kept);
+        }
+
+        /// <summary>Everything added to the game's command line: the checkboxes' flags, then "extra=".</summary>
+        public string LaunchExtras()
+        {
+            var args = new List<string>();
+            if (LanMode) args.Add("-amplan");
+            if (DebugLog) { args.Add("-ampdebug"); args.Add("-condebug"); }
+            if (!string.IsNullOrWhiteSpace(ExtraArgs)) args.Add(ExtraArgs.Trim());
+            return string.Join(" ", args);
         }
 
         /// <summary>The in-game switches, as the mod's amp_cfg keys.</summary>
@@ -114,6 +145,8 @@ namespace AlyxMP
                     "windowed=" + (Windowed ? "1" : "0"),
                     "vconport=" + VConPort,
                     "extra=" + ExtraArgs,
+                    "lanmode=" + (LanMode ? "1" : "0"),
+                    "debuglog=" + (DebugLog ? "1" : "0"),
                     "gamedir=" + GameDir,
                     "autoupdate=" + (AutoUpdate ? "1" : "0"),
                     "autoreload=" + (AutoReload ? "1" : "0"),

@@ -8,18 +8,12 @@ noticing when they come up anyway. Afterwards, send the console logs from both P
 1. Close the game and the launcher, then run this fork's `AlyxMP-Setup.exe` (build it with `build.ps1`; it lands
    in `dist\`) and press **Install**. Both PCs need
    it: each game protects its own hands and pockets. The launcher should then show **v0.6.2-vr**.
-2. Give the game the test options. The launcher starts the game itself, so put them in the launcher's
-   settings (close the launcher first, then run this in PowerShell):
+2. In the launcher's **Game** box, tick **LAN mode** and **Debug log** (both PCs; the launcher remembers them).
+   - **Debug log** records everything the mod syncs and has the game write its console to a file.
+   - **LAN mode** shows the other player closer to live.
 
-   ```powershell
-   $f = "$env:APPDATA\AlyxMP\settings.txt"; $l = @(Get-Content $f -ErrorAction SilentlyContinue | Where-Object { $_ -notlike 'extra=*' }) + 'extra=-ampdebug -condebug -amplan'; New-Item -Force -ItemType Directory (Split-Path $f) | Out-Null; Set-Content $f $l
-   ```
-
-   - `-ampdebug` logs everything the mod syncs.
-   - `-condebug` writes the game's console to a file called `console.log`.
-   - `-amplan` turns on LAN timing (the other player shown closer to live).
-
-   When you press Launch, the launcher's log shows the options it started the game with: check they're there.
+   They take effect when the game starts. When you press Launch, the launcher's log lists the options it used:
+   `-amplan -ampdebug -condebug` should be there.
 3. If your wrist pockets are currently broken, the **host** loads one of their own saves from before they
    disappeared, then the guest joins. Old saves keep the broken pockets.
 
@@ -67,12 +61,12 @@ Write down roughly when it happened (the chapter, or "just after the elevator"),
 
 ## After the session: the logs
 
-On each PC, find `console.log`. It's somewhere in the Half-Life Alyx folder; the exact place isn't confirmed
-yet, so this command searches for it. Copy it right after the session, before starting the game again:
+On each PC, right after the session, press **Save logs** in the launcher's Game box (before closing the
+launcher: its own log is only kept while it's open). It makes a folder on the desktop under `AlyxMP logs`, named
+with the date, `host` or `guest` and the player's name, with:
+- `console.log`: the game's console, including the debug log
+- `launcher.log`: the launcher's log
 
-```powershell
-Get-ChildItem "D:\SteamLibrary\steamapps\common\Half-Life Alyx" -Recurse -Filter console.log | Sort-Object LastWriteTime | Select-Object FullName, LastWriteTime, Length
-```
-
-Copy both files (name them `host.log` and `guest.log`) into this repo's folder, or anywhere you like, and tell
-me where they are along with your notes from the list above.
+The folder opens when it's done. Copy both PCs' folders to one place and say where they are, along with your
+notes from the list above. If the launcher says it found no game console log, Debug log wasn't ticked when the
+game started.
