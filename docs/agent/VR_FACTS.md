@@ -22,14 +22,18 @@ on LAN, with no NoVR**. Line numbers below refer to upstream v0.6.2 unless a sym
 | Settings menu, HUD, chat overlay (Y), crosshair hint, `MenuKeys` | main.lua, launcher | NoVR-only UI; **a VR player has no in-headset UI for chat or commands** |
 
 ## Confirmed bugs (from reading the code; not reproduced in a debugger)
-Bugs 1-4 are **fixed in the Lua and pass the fake-engine tests, but haven't been confirmed in VR yet.**
+Bugs 1-4 and 9 are **fixed in the Lua and pass the fake-engine tests, but haven't been confirmed in VR yet.**
 - 1-2: the `item` field being the class name is confirmed by AlyxLib. The fix names the item the way AlyxLib
   does: a grab is `physgun_pickup`'s entity from the same frame, and a pocketed item is the one just let go
   of. When those don't fire, it falls back to the nearest item of that class within 72 units of a hand (140 for
   pockets). Check in a real session that the debug log shows these firing as expected.
-- 3: a remote `trigger_once` is held in `W.pendingTg` until the local player is within 160 units of its middle
-  or 48 of its volume, then fired. Remote `OnClose` of `func_door`/`func_door_rotating` is no longer replayed.
-  Catch-up journal replays are still applied immediately.
+- 3: a remote `trigger_once` is held in `W.pendingTg` until the local player is inside its volume (16 units of
+  slack; 40 of its middle when it has no volume), then fired. A first version used 160 units of its middle,
+  which the map data showed still shut doors in the player's face: door-closing triggers sit 60-95 units past
+  the door. A remote close of any door class (`OnClose`/`OnFullyClosed`) is never replayed. Catch-up journal
+  replays are still applied immediately.
+- 3b: a wheel or crank finished by another player is settled where theirs ended before its completion outputs
+  (which often lock it) run: `settleAnim`. See bug 9.
 - 4: `hookTriggers()` runs at load and every 5 s.
 
 - 7: partly fixed. An item the VR events say we grabbed is tracked (`trackTaken`) and reported when it goes,
@@ -59,6 +63,13 @@ its fields, held marks, and held-back triggers.
    long glove pulls and pocketed items, and counts items that disappear for other reasons as picked up.
    Duplicates look random as a result.
 8. **The host's game saves itself every time a guest joins, dies or resyncs**, which causes a hitch.
+9. **A crank finished by another player locks yours with its door shut** (reported by the user: a roller door).
+   The crank (`prop_animinteractable`, `hand_crank_wheel.vmdl`) drives the door through its `Position` output,
+   returns to 0 when let go (`returntocompletion`), and `OnCompletionA` disables it through a relay. The replayed
+   completion disabled the other player's copy after it had sprung back and lowered the door. Fixed (3b), not
+   confirmed in VR.
+
+Scripted moments of these kinds across the whole campaign (from the map data): `docs/agent/SCRIPTED_MOMENTS.md`.
 
 ## HL:Alyx VR game events (from `hlvr/pak01_dir.vpk:resource/game.gameevents`)
 Listen with `ListenToGameEvent(name, fn, nil)`. The mod's own `listen()` wrapper is at main.lua:1789.

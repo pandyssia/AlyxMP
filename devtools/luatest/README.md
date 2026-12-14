@@ -39,7 +39,12 @@ the launcher's C# validation, or timing on a real network.
   `_G[fname](target, {activator=, caller=})`. The map's own connections are not modelled. Tests count fires with
   `Game.record_output(ent, out)` + `outputs_fired(...)`. Python `Game.fire_output(ent, out, activator=player)`.
 - **Inputs**: `DoEntFireByInstanceHandle` implements `Kill, SetHealth, Break (fires OnBreak, break_prop event, kills),
-  Press (OnPressed), Open, Close`; anything else is logged in `F.fired` and counts in `F.gaps["input:X"]` (no effect).
+  Press (OnPressed), Open (OnOpen), Close (OnClose)`; every input, including these, is logged in `F.fired`
+  (`{ent, input, value}`), and the others count in `F.gaps["input:X"]` (no effect: `SetCompletionValue`,
+  `SetReturnToCompletionAmount`... are only recorded). test_world.py's `fired_inputs(game, ent, "Input")` returns
+  the values. `SendToConsole` text (e.g. `ent_fire_output <name> Position <v>`) is in `F.console`.
+- **Volumes**: `GetBoundingMins/Maxs` are `kv mins/maxs` (relative, like the engine), default 16x16x16. Give a trigger
+  its real size with `Scenario.add("trigger_once", ..., mins="-32 -48 -64", maxs="32 48 64")`.
 - **Damage**: `CreateDamageInfo`, `ent:TakeDamage(info)` lowers health; reaching 0 fires `entity_killed`
   (the mod's `kd` path) but the entity stays valid (like a corpse).
 - **VR**: default. `GlobalSys:CommandLineCheck("-novr")` is false; `Game(novr=True)` / `Session(novr=True)` turns NoVR on
@@ -82,7 +87,9 @@ is an ordinary entity, `DoIncludeScript` always loads from the repo vscripts fol
    for HL:Alyx events, `fire_output` for triggers), or `inject` a message.
 4. `s.run(...)` or `run_until(...)`, then assert on the other game's entities and `s.sent(...)`; end with `s.errors() == {}`.
 5. Known bug: assert the CORRECT behavior and mark it `@known_bug("<finding>", "why")`.
-Check event fields and entity classes against the game files (`devtools/vpkgrep.py`), not memory.
+Check event fields and entity classes against the game files (`devtools/vpkgrep.py`), not memory. For a map
+moment, take positions, sizes and wiring from `devtools/ents.py` (`russell_lab_session` in test_world.py is the
+Russell's lab entrance built that way).
 
 ## Known limitations
 - Item "held / pocketed" in VR is simulated with events (`physgun_pickup`, `item_pickup`, `item_released`,

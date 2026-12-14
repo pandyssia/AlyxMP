@@ -24,9 +24,13 @@ github.com/Requiem-Software/AlyxMP (GPL-3.0, upstream author "Hiorac") v0.6.2, c
   headset on; the launcher is reached through SteamVR's desktop view.
 - Problems they've seen: trapped behind scripted doors and sequences, health station working only for the host,
   pickup duplication that seems random, and wrist pockets that disappeared for good a few levels in.
+  Specific spots they named: Russell's lab entrance (button, lockers close behind the host), the gravity glove
+  room door, and a crank-driven roller door the second player couldn't open. Fixes for all but the health
+  station are built (plan, "Fix status"); the station needs a session's debug log first.
 - They want: low latency on LAN (bandwidth isn't a concern), finding LAN games automatically, and launcher
   buttons for resync and teleport (console commands can't be reached from VR). All three are built (LAN timing
-  behind `-amplan`); none has been tried in a real session yet.
+  behind the launcher's LAN mode checkbox), plus Debug log / Save logs for their sessions. None of it has been
+  tried in a real session yet.
 - They can't test alone (two people, two headsets). Their sessions are normal play with logging on.
 
 ## This machine

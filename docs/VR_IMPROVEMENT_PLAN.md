@@ -509,7 +509,7 @@ first logged play session.
 |---|---|---|---|---|
 | 7 | Phase 2: event-driven pickups, VR quest-item copies | Duplication, missing batteries/vials | M | mostly built |
 | 8 | Phase 11.1: downed and revive | Most save loads, lost inventory on death, save hitches | L | next |
-| 9 | Phase 3.1-3.2: group triggers | Trapping at sequences | M-L | first part built (C3: a remote trigger waits for you) |
+| 9 | Phase 3.1-3.2: group triggers | Trapping at sequences | M-L | first part built (C3: a remote trigger waits until you're in it; remote door closes never replayed; C3b: cranks settle before locking) |
 | 10 | Phase 4: health stations, VR interactions audit | Station host-only | M | needs a debug log from a session |
 
 **Stage 3: getting through every chapter**
