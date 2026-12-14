@@ -1005,3 +1005,70 @@ def test_vr_shot_uses_the_gun_near_our_hand_when_the_hand_reports_the_multitool(
     s.run(0.2)
     assert len(s.sent(src=1, kind="sh")) == 1
     assert s.errors() == {}
+
+
+# ---- second two-headset session (2026-12-14) --------------------------------------------------------
+def test_a_pickup_of_something_we_never_came_near_is_still_found():
+    """Resin the level made after loading, far from the host: the guest's pickup was MISSING on the host."""
+    s = world_session()
+    s.run(1.0)
+    hr = s.host.spawn("item_hlvr_crafting_currency_large", origin=(3000, 500, 0), model="models/resin_large.vmdl")
+    gr = s.guest.spawn("item_hlvr_crafting_currency_large", origin=(3000, 500, 0), model="models/resin_large.vmdl")
+    ref = s.guest.ref_of(gr)
+    s.inject(1, 2, "pg %s" % ref)
+    s.run(0.5)
+    assert not s.host.valid(hr)                    # found at the spot and taken away
+    assert s.errors() == {}
+
+
+def test_a_quest_item_we_have_had_in_hand_is_not_moved_when_they_take_theirs():
+    sc = Scenario().add(BATTERY, key="bat", origin=(500, 60, 0), model="models/props/battery.vmdl")
+    sc.place_player("guest", (480, 0, 0))
+    s = Session(sc)
+    s.run(0.5)
+    hb = s.host.e("bat")
+    hb.Attribute_SetIntValue(hb, "amp_had", 1)     # the host had it in hand and put it down there
+    b = s.guest.e("bat")
+    s.guest.fire_event("grabbity_glove_catch", userid=2, entindex=b.GetEntityIndex(b), item=BATTERY)
+    s.run(2.0)
+    o = hb.GetOrigin(hb)
+    assert (o.x, o.y) == (500, 60)
+    assert s.errors() == {}
+
+
+def test_a_player_falling_out_of_the_level_is_put_back():
+    s = world_session()
+    s.guest.F.floor = 0                            # the ground the guest stands on
+    s.run(1.0)                                     # standing at (480,0,0) on the floor
+    for k in range(1, 12):
+        s.guest.teleport_player((600 + 40 * k, 0, -150 * k))
+        s.run(0.26)
+        if s.guest.origin(s.guest.player)[2] > -50:
+            break                                  # put back: stop falling it
+    x, y, z = s.guest.origin(s.guest.player)
+    assert abs(x - 480) < 10 and abs(z) < 10
+    assert s.errors() == {}
+
+
+def test_a_short_drop_is_not_a_fall_out_of_the_level():
+    s = world_session()
+    s.guest.F.floor = 0                            # the ground the guest stands on
+    s.run(1.0)
+    s.guest.teleport_player((600, 0, -300))        # off a ledge onto something lower (no floor in the fake)
+    s.run(1.0)
+    assert s.guest.origin(s.guest.player)[2] == -300
+    assert s.errors() == {}
+
+
+def test_a_health_station_canister_is_never_moved_when_they_take_theirs():
+    sc = Scenario().add("item_hlvr_health_station_vial", key="can", origin=(500, 60, 0), model="models/canister.vmdl")
+    sc.place_player("guest", (480, 0, 0))
+    s = Session(sc)
+    s.run(0.5)
+    b = s.guest.e("can")
+    s.guest.fire_event("grabbity_glove_catch", userid=2, entindex=b.GetEntityIndex(b), item="item_hlvr_health_station_vial")
+    s.run(2.0)
+    hc = s.host.e("can")
+    o = hc.GetOrigin(hc)
+    assert (o.x, o.y) == (500, 60)                 # the host's stays where the level put it
+    assert s.errors() == {}

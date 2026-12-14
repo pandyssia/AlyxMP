@@ -75,6 +75,9 @@ Write down roughly when it happened (the chapter, or "just after the elevator"),
 - [ ] Do you see the other player's shots (tracers) coming from their gun, going where they aimed? Every shot, not
   just the first?
 - [ ] Crates and barrels the other player moved: do any still hang in the air in your world?
+- [ ] If the host dies: does the guest's launcher say "The host loaded a save" and load it straight away?
+- [ ] Resin either of you picks up: gone for the other too?
+- [ ] If someone falls out of the level: are they put back where they stood?
 
 **Gun upgrades** (just do this once, for the log)
 - [ ] With **Debug log** on, switch weapons a few times, and note when someone upgrades a gun.

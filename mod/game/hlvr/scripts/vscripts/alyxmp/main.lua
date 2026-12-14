@@ -1674,10 +1674,7 @@ function A.DoTeleportNear(x, y, z, yaw)
     local found = dest ~= nil
     dest = dest or target
     local from = p:GetOrigin()
-    local delta = dest - from
-    local anchor = p:GetHMDAnchor()
-    if anchor and IS_VR then anchor:SetOrigin(anchor:GetOrigin() + delta) end
-    p:SetOrigin(dest)
+    A.MovePlayer(p, dest)
     if yaw and not IS_VR then p:SetAngles(0, yaw, 0) end
     A.Emit("tp", fmt(dest.x), fmt(dest.y), fmt(dest.z))
     if A.World and A.World.Debug then
@@ -1687,6 +1684,64 @@ function A.DoTeleportNear(x, y, z, yaw)
             now.x, now.y, now.z)
     end
     if A.World and A.World.FirePendingTriggers then A.World.FirePendingTriggers("teleported to a player") end
+end
+
+-- Move the player (and in VR their play space with them), and stop them falling. Checked a moment later: a
+-- player falling out of the level and moved this way went straight back to falling where they had been
+-- (second session, six tries). If it didn't hold, the engine's own teleport (point_teleport, what the
+-- maps use to move the VR player) is tried, then both again, a few times.
+function A.MovePlayer(p, dest, tries)
+    tries = tries or 0
+    local anchor = p:GetHMDAnchor()
+    if anchor and IS_VR then anchor:SetOrigin(anchor:GetOrigin() + (dest - p:GetOrigin())) end
+    p:SetOrigin(dest)
+    if p.SetVelocity then pcall(p.SetVelocity, p, Vector(0, 0, 0)) end
+    if tries >= 3 or not A.core then return end
+    A.core:SetThink(function()
+        local q = Entities:GetLocalPlayer()
+        if not q then return nil end
+        local at = q:GetOrigin()
+        if (at - dest):Length() <= 128 then return nil end
+        local dbg = A.World and A.World.Debug
+        if dbg then dbg("teleport didn't hold (at %.0f,%.0f,%.0f): engine teleport, try %d", at.x, at.y, at.z, tries + 1) end
+        pcall(function()
+            local pt = SpawnEntityFromTableSynchronous("point_teleport", {
+                targetname = "amp_tp_point", target = "!player",
+                origin = string.format("%.2f %.2f %.2f", dest.x, dest.y, dest.z),
+            })
+            if pt then
+                DoEntFireByInstanceHandle(pt, "Teleport", "", 0, q, q)
+                DoEntFireByInstanceHandle(pt, "Kill", "", 1, nil, nil)
+            end
+        end)
+        A.MovePlayer(q, dest, tries + 1)
+        return nil
+    end, "amp_tp_check", 0.2)
+end
+
+-- Fell out of the level (walked past a loading zone the session held shut, through a gap): put back where
+-- they last stood. Only a long, fast drop counts: more than FALL_DROP below the last ground, and still
+-- dropping fast (not a ladder or a lift, which keep ground under the player anyway).
+A.FALL_DROP = 600
+function A.FallGuard(now, p)
+    if not mpActive() or A.transitioning or now < (A.nextFallCheck or 0) then return end
+    A.nextFallCheck = now + 0.25
+    local o = p:GetOrigin()
+    local down = { startpos = o + Vector(0, 0, 8), endpos = o + Vector(0, 0, -40), ignore = p, mask = MASK_PLAYERSOLID }
+    TraceLine(down)
+    local lastZ = A.fallLastZ
+    A.fallLastZ = o.z
+    if down.hit then
+        A.safePos = o
+        return
+    end
+    local safe = A.safePos
+    if not safe or not lastZ or o.z > safe.z - A.FALL_DROP or lastZ - o.z < 60 then return end
+    local dbg = A.World and A.World.Debug
+    if dbg then dbg("fell: at %.0f,%.0f,%.0f, put back at %.0f,%.0f,%.0f", o.x, o.y, o.z, safe.x, safe.y, safe.z) end
+    A.Note("You fell out of the level: put back where you last stood")
+    A.fallLastZ = nil
+    A.MovePlayer(p, safe + Vector(0, 0, 4))
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -2207,6 +2262,7 @@ local function tick()
         end
         sendLocalState(now, p)
         updateZones(now, p)
+        A.FallGuard(now, p)
     end
     if A.unloading then return 0 end
     if not A.transitioning then

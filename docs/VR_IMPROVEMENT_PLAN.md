@@ -508,7 +508,21 @@ Facts the session settled:
   harmless, but it's most of the log's size.
 - Opening SteamVR's dashboard pauses the game for that player only.
 
-Done in the launcher (builds; not yet used in a session):
+### Second two-headset session (2026-12-14, a2_quarantine_entrance to a2_pistol, ~20 min, LAN)
+
+**Go to them** worked this time (the dashboard fix held).
+
+| Observed | Log evidence | Status |
+|---|---|---|
+| Item sync lost after the host died and reloaded | The host's launcher pushed its reloaded world to the guest, but the guest's launcher drops a save it didn't ask for: the guest stayed in the old world for 3 minutes, until a resync | **Fixed (untested):** a guest takes the host's save unasked too (not during a level change) |
+| (same) Messages lost generally | The guest's game threw away 378 batches of world messages: the launcher packed up to 900 characters into one console command; the console drops over ~512 ("Command too long") and cuts at 64 words ("overflows the argument buffer") | **Fixed (untested):** at most 480 characters and 60 words per command |
+| Resin pickup not synced | Resin the guest picked up far from the host was "MISSING" on the host: things the level makes after it loads are only stamped once a player comes near them | **Fixed (untested):** an unknown ref stamps whatever is unstamped at its spot, then looks again |
+| The health station's bug canister (`item_hlvr_health_station_vial`, named `catch_health_charger` in a2_pistol) floated for the host and couldn't be grabbed, after the guest used theirs | The host had carried and put down their canister; the guest picking up theirs moved the host's up in front of the host ("quest copy") | **Fixed (untested):** canisters are never moved (each world keeps its own for its own station), nor any quest item you've had in hand; a moved copy is woken so it doesn't hang |
+| Guest walked past a held-shut loading zone and fell out of the level; **Go to them** put them back but they kept falling | Six teleports each reported done, then the guest was back on the falling path | **Fixed (untested):** a player more than 600 units below their last ground and still dropping fast is put back where they stood. Every teleport is checked 0.2 s later; if it didn't hold, the engine's `point_teleport` is used, up to 3 tries |
+| Glowing blue eyes on one avatar | Nothing in the logs (the flashlight was never on) | Needs where/when |
+| Saved logs are huge | HP Reverb controllers: "[VR] Unknown controller type name" several times a frame | **Save logs** leaves those lines out |
+
+
 
 | Phase | What changed |
 |---|---|

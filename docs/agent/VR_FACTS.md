@@ -154,6 +154,12 @@ A VR hand's `GetHandAttachment()` is the gun or tool in it. The pistol, shotgun 
   too.
 - `item_pickup`, `item_released`, `player_stored_item_in_itemholder` carry `item` and `item_name`;
   `player_removed_item_from_itemholder` carries only `item`. Full results: plan, "First two-headset session".
+- The game console drops a command over ~512 characters and cuts one past 64 words: the launcher's `amp_w`
+  batches stay under 480 characters and 60 words (`Session.MaxConsoleChars/MaxConsoleWords`).
+- Moving a player who is falling out of the level with `SetOrigin` (and the HMD anchor) doesn't hold: they were
+  back on the falling path next frame. `A.MovePlayer` checks and falls back to `point_teleport`, unconfirmed.
+- Things a level makes after loading are stamped only when someone comes near: `resolve` stamps what's at a ref's
+  spot before giving up.
 
 ## Verified against outside sources (December 2026)
 

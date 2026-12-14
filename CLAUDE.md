@@ -37,7 +37,8 @@ github.com/Requiem-Software/AlyxMP (GPL-3.0, upstream author "Hiorac") v0.6.2, c
   switched on automatically from the measured ping: the launcher's LAN: Auto/On/Off button), plus Debug log /
   Save logs for their sessions. First two-headset session: 2026-12-14 (plan, "First two-headset session"):
   LAN list, auto LAN, Debug log/Save logs, batteries, puzzles and stations worked; Go to them (paused by the
-  dashboard) and floating crates were fixed after it, untested.
+  dashboard) and floating crates were fixed after it, untested. Second session the same day: Go to them worked; the fixes for its findings
+  (plan, "Second two-headset session") are untested.
 - They can't test alone (two people, two headsets). Their sessions are normal play with logging on.
 
 ## This machine
@@ -116,7 +117,7 @@ id 2, both VR) against a fake HL:Alyx engine, with a launcher-style relay. Run i
 `devtools\luatest\run.ps1` (creates the venv on first use) or
 `devtools\luatest\.venv\Scripts\python -I devtools\luatest\run_tests.py`. Known bugs from
 `docs/VR_IMPROVEMENT_PLAN.md` are written as `xfail` tests; when a fix makes one XPASS, remove its marker.
-C1, C2, C3 and H4 are fixed (see "Fix status" in the plan); none have known-bug markers left. 70 tests pass.
+C1, C2, C3 and H4 are fixed (see "Fix status" in the plan); none have known-bug markers left. 75 tests pass.
 world.lua's main chunk is at Lua 5.1's 200-locals limit: put new helpers in a table (`HK`, `W`), not new
 top-level locals.
 `Scenario.add(..., mins="x y z", maxs="x y z")` gives an entity a real volume (triggers); `russell_lab_session`

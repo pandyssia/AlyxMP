@@ -644,11 +644,17 @@ namespace AlyxMP
                 System.IO.File.WriteAllText(System.IO.Path.Combine(folder, "launcher.log"), launcherLog);
                 var console = FindConsoleLog(hla);
                 if (console == null) return (string)null;
-                // the game keeps the file open while it runs
+                // the game keeps the file open while it runs; lines the game repeats every frame are left out
                 using (var src = new System.IO.FileStream(console, System.IO.FileMode.Open, System.IO.FileAccess.Read,
                     System.IO.FileShare.ReadWrite | System.IO.FileShare.Delete))
-                using (var dst = System.IO.File.Create(System.IO.Path.Combine(folder, "console.log")))
-                    src.CopyTo(dst);
+                using (var reader = new System.IO.StreamReader(src, new System.Text.UTF8Encoding(false), true))
+                using (var writer = new System.IO.StreamWriter(System.IO.Path.Combine(folder, "console.log"), false,
+                    new System.Text.UTF8Encoding(false)))
+                {
+                    string line;
+                    while ((line = reader.ReadLine()) != null)
+                        if (!NoisyConsoleLine(line)) writer.WriteLine(line);
+                }
                 return console;
             }).ContinueWith(t => Ui(() =>
             {
@@ -667,6 +673,20 @@ namespace AlyxMP
                 AddLog("Logs are in " + folder, Theme.Accent);
                 try { System.Diagnostics.Process.Start("explorer.exe", "\"" + folder + "\""); } catch (Exception) { }
             }));
+        }
+
+        /// <summary>
+        /// Lines the game prints over and over that say nothing about a session. With HP Reverb controllers the
+        /// game prints "[VR] Unknown controller type name 'hpmotioncontroller'" several times a frame: most of a
+        /// session's log (first two sessions, December 2026).
+        /// </summary>
+        static readonly string[] NoisyConsoleText = { "[VR] Unknown controller type name" };
+
+        internal static bool NoisyConsoleLine(string line)
+        {
+            foreach (var s in NoisyConsoleText)
+                if (line.IndexOf(s, StringComparison.Ordinal) >= 0) return true;
+            return false;
         }
 
         /// <summary>

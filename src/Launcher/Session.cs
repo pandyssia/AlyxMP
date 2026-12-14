@@ -999,8 +999,17 @@ namespace AlyxMP
                     game.Send($"amp_go {z}");
                     break;
                 case Msg.SyncData:
-                    // only the save we asked for, and only a real one
-                    if (!syncing) return;
+                    // the save we asked for, or the host's own after it loaded one (died, or loaded by hand: the
+                    // host pushes its world to everyone then, and before this was dropped here unasked - the
+                    // second session's guest stayed in the old world for three minutes). Only a real save, and
+                    // not in the middle of a level change.
+                    if (!syncing)
+                    {
+                        if (levelChange || holding) return;
+                        syncing = true;
+                        syncStartedAt = DateTime.UtcNow;
+                        Log?.Invoke("The host loaded a save - loading their world so you stay together.");
+                    }
                     if (body.Length < 64 * 1024 || body[0] != 'S' || body[1] != '2' || body[2] != 'S' || body[3] != 'V')
                     {
                         Log?.Invoke("The host sent something that isn't a save file - ignored it.");
@@ -1285,6 +1294,9 @@ namespace AlyxMP
             else server?.Send(Msg.World, payload);
         }
 
+        internal const int MaxConsoleChars = 480;
+        internal const int MaxConsoleWords = 60;
+
         /// <summary>World messages arrive in bursts; hand them to the game a few at a time per command.</summary>
         void QueueWorld(int from, string payload)
         {
@@ -1296,15 +1308,22 @@ namespace AlyxMP
         {
             if (DateTime.UtcNow >= nextSizeCheck) SendScreenSize(false);
             if (worldOut.Count == 0) return;
+            // The game's console drops a command over about 512 characters ("Command too long... ignoring!") and
+            // cuts one with more than 64 words ("overflows the argument buffer.. Clamped!"): the second session's
+            // guest lost 378 batches of world messages that way, most in LAN mode's busier stream.
             var sb = new StringBuilder("amp_w");
+            int words = 1;
             foreach (var entry in worldOut)
             {
-                if (sb.Length + entry.Length + 3 > 900)
+                int w = 2 + entry.Count(c => c == ' ');   // "~", and the entry's own words
+                if (sb.Length > 5 && (sb.Length + entry.Length + 3 > MaxConsoleChars || words + w > MaxConsoleWords))
                 {
                     game.Send(sb.ToString());
                     sb.Clear().Append("amp_w");
+                    words = 1;
                 }
                 sb.Append(" ~ ").Append(entry);
+                words += w;
             }
             if (sb.Length > 5) game.Send(sb.ToString());
             worldOut.Clear();

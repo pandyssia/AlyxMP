@@ -373,7 +373,34 @@ function W.OnSpawned(maker, e)
     if e and IsValidEntity(e) and e.IsNPC and e:IsNPC() then stampSpawned(maker, e) end
 end
 
+local function ours(e)
+    local name = e:GetName()
+    return name == "amp_pp" or name == "amp_hud" or name == "alyxmp_core" or name == "alyxmp_precache"
+        or name:sub(1, #TARGET_PREFIX) == TARGET_PREFIX or name == "amp_rel" or name == "amp_rel2"
+end
+
 local function resolve(ref, tolerance)
+    local e = W.resolveHash(ref, tolerance)
+    if e ~= false then return e end
+    -- Not one we know of. Things the level makes after it loads (resin and ammo a template drops in, a
+    -- crate's contents) are only stamped once we come near them: the second session's resin, picked up
+    -- across the level from the host, was "MISSING" on the host and stayed there for both. Stamp whatever
+    -- unstamped is at the spot, then look again.
+    local x, y, z = ref:match("@(%-?%d+),(%-?%d+),(%-?%d+)$")
+    if not x then return nil end
+    W.missAt = W.missAt or {}
+    if Time() - (W.missAt[ref] or -10) < 1 then return nil end   -- (a stream of one we don't have: once a second)
+    W.missAt[ref] = Time()
+    for _, c in ipairs(Entities:FindAllInSphere(Vector(tonumber(x), tonumber(y), tonumber(z)), REF_TOLERANCE)) do
+        if not W.info[c] and c:GetClassname() ~= "worldent" and not ours(c) and c ~= Entities:GetLocalPlayer() then
+            infoOf(c)
+        end
+    end
+    return W.resolveHash(ref, tolerance) or nil
+end
+
+-- (false: not found, worth stamping what's at the spot and trying again)
+function W.resolveHash(ref, tolerance)
     local e = W.refCache[ref]
     if e and IsValidEntity(e) then return e end
     local name, nx, ny, nz = ref:match("^=([^@]+)@(%-?%d+),(%-?%d+),(%-?%d+)$")
@@ -396,7 +423,7 @@ local function resolve(ref, tolerance)
     local hs, sn, x, y, z = ref:match("^(%x+)#?(%d*)@(%-?%d+),(%-?%d+),(%-?%d+)$")
     if not hs then return nil end
     local list = W.byHash[tonumber(hs, 16)]
-    if not list then return nil end
+    if not list then return false end
     -- a spawner's n-th is exactly that one; anything else is never one of a spawner's
     local n = tonumber(sn) or 0
     local target = Vector(tonumber(x), tonumber(y), tonumber(z))
@@ -414,13 +441,7 @@ local function resolve(ref, tolerance)
         end
     end
     if best then W.refCache[ref] = best end
-    return best
-end
-
-local function ours(e)
-    local name = e:GetName()
-    return name == "amp_pp" or name == "amp_hud" or name == "alyxmp_core" or name == "alyxmp_precache"
-        or name:sub(1, #TARGET_PREFIX) == TARGET_PREFIX or name == "amp_rel" or name == "amp_rel2"
+    return best or false
 end
 
 -- stamp everything that exists, so later sightings (and refs from the others) can find it
@@ -1401,12 +1422,19 @@ local function runUses(now)
                         -- in front of us to grab. Not one we hold or pocket, one already fitted into
                         -- something (a battery in its socket), or on a catch-up: the level we just loaded
                         -- already has every copy where the story left it.
-                        if not u.journal and not held(e) and not e:GetMoveParent() then
+                        -- Nor one we've had in hand already (second session: the host had carried and put down
+                        -- their bug canister; the guest taking theirs pulled it up in front of the host, where it
+                        -- hung and couldn't be grabbed). Never a health station canister: each world keeps its
+                        -- own where the level put it, for its own player's station.
+                        if not u.journal and not held(e) and not e:GetMoveParent()
+                            and e:Attribute_GetIntValue("amp_had", 0) == 0
+                            and e:GetClassname() ~= "item_hlvr_health_station_vial" then
                             local hmd = p:GetHMDAvatar()
                             local eye = hmd and hmd:GetCenter() or p:EyePosition()
                             local dir = (hmd or p):GetForwardVector()
                             dir = Vector(dir.x, dir.y, 0):Normalized()
                             e:SetAbsOrigin(eye + dir * 16 - Vector(0, 0, 16))
+                            W.settle(e)
                             dbg("quest copy %s put in front of us", u.ref)
                         end
                     else
@@ -2319,6 +2347,9 @@ local function markHeld(e, how)
     dbg("held: %s '%s' -> %d", e:GetClassname(), e:GetName(), how)
     e:Attribute_SetIntValue(HELD_ATTR, how)
     W.marked[e] = how ~= 0 or nil
+    -- (a quest item we've had in hand is ours: another player taking theirs never moves it. Kept with the
+    -- save, like the mark)
+    if how ~= 0 then e:Attribute_SetIntValue("amp_had", 1) end
     if how == HELD_POCKET and active() then HK.pocketTaken(e) end
     if how ~= 0 then
         -- someone else's stream may have had it frozen in our world: it's ours now
