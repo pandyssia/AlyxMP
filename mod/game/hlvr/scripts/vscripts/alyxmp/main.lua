@@ -48,17 +48,24 @@ local G = { OFF = 0, DRAW = 1, LOW = 2, RAISE = 3, AIM = 4, LOWER = 5, RELOAD = 
 }
 G.LEN = { [G.DRAW] = 0.70, [G.RAISE] = 0.20, [G.LOWER] = 0.36, [G.RELOAD] = 1.50, [G.HOLSTER] = 0.78 }
 
--- LAN mode (launch option -amplan): on a home network packets take ~1 ms and arrive evenly, so the others
--- are sent twice as often and shown much closer to live; bandwidth is no concern there
-local LAN = GlobalSys:CommandLineCheck("-amplan")
-local INTERP_MIN = LAN and 0.05 or 0.1    -- remote players are rendered this far behind their newest snapshot,
-local INTERP_MAX = LAN and 0.2 or 0.35    -- more when their packets arrive unevenly
-local INTERP_BASE = LAN and 0.04 or 0.06  -- (+ 3x their typical lateness)
+-- LAN mode: on a home network packets take ~1 ms and arrive evenly, so the others are sent more often and
+-- shown much closer to live; bandwidth is no concern there. The launcher switches it while playing
+-- (amp_cfg lan 1/0: from the measured ping, or the player's choice); launch option -amplan forces it on.
+--   interp min / max: remote players are rendered this far behind their newest snapshot, more when their
+--   packets arrive unevenly (base + 3x their typical lateness); send: state update interval (30 / 20 Hz)
+local TIMING = {
+    [true] = { interpMin = 0.05, interpMax = 0.2, interpBase = 0.04, send = 1 / 30 },
+    [false] = { interpMin = 0.1, interpMax = 0.35, interpBase = 0.06, send = 0.05 },
+}
+local LAN_FORCED = GlobalSys:CommandLineCheck("-amplan")
+local function timing()
+    return TIMING[LAN_FORCED or (A.cfg ~= nil and A.cfg.lan == "1")]
+end
+A.LanOn = function() return timing() == TIMING[true] end
 local EXTRAP = 0.25         -- how long we keep moving a player whose packets are late
 local SMOOTH_POS = 0.045    -- time constants of the final position/yaw smoothing (s)
 local SMOOTH_YAW = 0.06
 local TELEPORT_DIST = 260   -- bigger jumps than this between snapshots aren't interpolated
-local SEND_INTERVAL = LAN and 1 / 30 or 0.05  -- 20 Hz state updates (30 on LAN)
 local HEARTBEAT = 0.5       -- resend state at least this often while standing still
 local AIM_HOLD = 1.2        -- keep the gun raised this long after a shot
 local ARM_TIME = 0.35       -- taking the SMG out / putting it away
@@ -976,7 +983,7 @@ local function updatePuppet(pp, now, dt)
         return
     end
 
-    local rt = now - pp.off - (pp.interp or INTERP_MIN)
+    local rt = now - pp.off - (pp.interp or timing().interpMin)
     local pos, yaw, eyeh, flags, weapon, jumped, pitch = samplePuppet(pp, rt)
     eyeh = math.min(math.max(eyeh or STAND_EYE, 0), STAND_EYE + 36)
     while #snaps > 3 and snaps[2].st < rt - 0.5 do table.remove(snaps, 1) end
@@ -1052,7 +1059,8 @@ local function addSnapshot(id, map, st, pos, yaw, pitch, eyeh, flags, weapon)
     end
     -- jitter = how much later than the fastest packet things typically arrive
     pp.jitter = (pp.jitter or 0.01) * 0.95 + math.max(0, off - pp.off) * 0.05
-    pp.interp = math.max(INTERP_MIN, math.min(INTERP_MAX, INTERP_BASE + pp.jitter * 3))
+    local t = timing()
+    pp.interp = math.max(t.interpMin, math.min(t.interpMax, t.interpBase + pp.jitter * 3))
 
     local s = { st = st, pos = pos, yaw = yaw, pitch = pitch, eyeh = eyeh, flags = flags, weapon = weapon, vel = Vector(0, 0, 0) }
     if last then
@@ -1563,7 +1571,7 @@ local function sendLocalState(now, p)
     local feet, yaw, pitch, eyeh = localFeetAndView(p)
     if IS_VR then eyeh = vrEyeHeight(eyeh, now) end  -- (every frame: it learns the player's height)
     -- (alone nobody needs it; the launcher only keeps track of the level, once a second is plenty)
-    if now - A.lastSend < (mpActive() and SEND_INTERVAL or 1) then return end
+    if now - A.lastSend < (mpActive() and timing().send or 1) then return end
     local flags = 0
     if IS_VR then flags = flags + 1 end
     if eyeh < 48 then flags = flags + 2 end

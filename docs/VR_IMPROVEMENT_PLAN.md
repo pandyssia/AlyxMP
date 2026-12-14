@@ -468,7 +468,7 @@ VR yet**:
 | Phase 0 (Lua part) | A debug log: launch option `-ampdebug` (plus `-condebug` to write it to a file) | |
 | Phase 2 (part) | A shared item the game says you grabbed or glove-caught is tracked from then on. When it goes (backpack, used, thrown grenade exploding far away), the others lose their copy, wherever you were | That the item disappears from the world when it goes into the backpack |
 | Phase 2 (part) | Quest items in VR (battery, keycard, health station vial...): taking one sends it once, and each other player gets their own copy put in front of them. Not when they're holding theirs, it's fitted into something, or on a catch-up after loading | That moving the copy in front of the player is what you want for batteries and vials |
-| Phase 8 | LAN mode, launch option `-amplan`: the other player is shown 50 ms behind instead of 100+, players are sent at 30 Hz instead of 20, objects at 30 Hz instead of 15. A host in LAN mode takes 360 world messages a second from each guest (against 120) | How it feels. Both players need LAN mode ticked |
+| Phase 8 | LAN mode: the other player is shown 50 ms behind instead of 100+, players are sent at 30 Hz instead of 20, objects at 30 Hz instead of 15. A host in LAN mode takes 360 world messages a second from each guest (against 120). Switched on and off while playing (`amp_cfg lan`): the launcher's **LAN: Auto** turns it on once every guest's ping has been under 15 ms for 3 s, off after 3 s over 30 ms (On/Off override it) | How it feels, and the pings it sees on your network |
 | (new, map data) | Push buttons (`func_physical_button`) sync: the campaign wires them through `OnIn` (69 connections, 6 on `OnPressed`, which was the only one hooked). Each output is replayed as itself. Buttons hooked by a save from an older version get the new outputs once | That the buttons fire `OnIn` in VR as the map data says |
 | 13.x (part) | VR shot tracers: shots are traced from the gun's `muzzle` attachment along the barrel and sent like NoVR's | That `GetHandAttachment`/`GetAttachmentForward` give the gun and its barrel direction |
 | 15.1 (part) | The heavy periodic scans run at most one per frame instead of landing together | Frame times (not measured) |
@@ -481,7 +481,7 @@ Done in the launcher (builds; not yet used in a session):
 |---|---|
 | 9 | **Games on your network** list in the Join box (`src/Launcher/Lan.cs`). A host with "Show on my network" ticked (on by default) broadcasts its name, level, player count, password flag, port and join code once a second on UDP 27421. Every launcher listens. Click fills in the address, double-click joins. The join code is shared with the local network only (broadcasts don't cross routers or VPNs), and the password still applies. Checked on this PC: announcements are heard, junk and malformed packets are dropped, a host heard on several adapters is listed once. Not yet checked between two PCs, or with Windows Firewall's first-run prompt. |
 | 10 | Buttons under the player list: **Go to them**, **Bring here** (host), **I'm stuck** (guest), **Save now**. In the Game box: **Bring everyone here** and **Restart checkpoint** (host, asks first). They run the same code as `/tp`, `/stuck` and `/checkpoint`, so the host still decides every teleport. The "let anyone teleport anyone" host option wasn't needed: any player can now use **Go to them**, including a host trapped behind a door. |
-| 0, 8 (launcher part) | **LAN mode** and **Debug log** checkboxes in the Game box (`-amplan`, `-ampdebug -condebug`), and **Save logs**, which copies the game's `console.log` and the launcher's log to a dated folder on the desktop. Not yet checked: where the game actually writes `console.log` (the launcher looks in likely places, then searches the game folder). |
+| 0, 8 (launcher part) | **LAN: Auto/On/Off** button and **Debug log** checkbox in the Game box (`amp_cfg lan`, `-ampdebug -condebug`), and **Save logs**, which copies the game's `console.log` and the launcher's log to a dated folder on the desktop. Not yet checked: where the game actually writes `console.log` (the launcher looks in likely places, then searches the game folder). |
 | (fork) | Setup no longer offers NoVR, the launcher has no NoVR/Windowed checkbox and always starts in VR, the version shows as `0.6.2-vr`, and the updater checks pandyssia/AlyxMP's releases. |
 
 Still to do:
@@ -510,7 +510,7 @@ first logged play session.
 | 2 | Phase 0: debug log, the latency measurement (phase 8) and the per-frame cost (phase 15.1) | (finding the causes) | S | debug log built; measurements to do |
 | 3 | Phase 1: VR-aware held/pocket check, never touch held items | Lost pockets, items taken from hands | S-M | built |
 | 4 | Phase 9: LAN game list | No typing addresses | S | built |
-| 5 | Phase 8: LAN mode timing | Smoother players, objects and enemies | S-M | built (`-amplan`) |
+| 5 | Phase 8: LAN mode timing | Smoother players, objects and enemies | S-M | built (automatic from the ping) |
 | 6 | Phase 3.3: hook later triggers | Missed sequences | S | built |
 
 **Stage 2: the reported problems, and dying without loading a save**

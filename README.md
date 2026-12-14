@@ -34,7 +34,8 @@ without a headset through HLA NoVR; this fork drops that option and fixes what g
 **For LAN play**
 - **Games on your network:** hosts show up in the launcher automatically. Double-click to join, no address to
   type.
-- **LAN mode** (a launcher checkbox): other players are shown closer to live, with more frequent updates.
+- **LAN mode**, switched on automatically when everyone's ping is LAN-like: other players are shown closer to
+  live, with more frequent updates.
 - **Buttons instead of console commands**, since you can't type in a headset: **Go to them**, **Bring here**,
   **I'm stuck**, **Save now**, **Bring everyone here**, **Restart checkpoint**.
 
@@ -81,12 +82,12 @@ address).
 
 ## Testing options
 
-The launcher's **Game** box has two options, which apply the next time the game starts:
+The launcher's **Game** box has two options:
 
 | Option | What it does |
 |---|---|
-| **LAN mode** | Other players are shown closer to live, with more frequent updates. Everyone should use the same setting. (Launch option `-amplan`.) |
-| **Debug log** | Records everything the mod syncs and writes the game's console to `console.log`, for bug reports. (`-ampdebug -condebug`.) |
+| **LAN: Auto / On / Off** | LAN mode shows other players closer to live, with more frequent updates. On **Auto** (the default) it switches on by itself when everyone's ping is under 15 ms, as on a home network, and off again if it rises over 30 ms. Click to switch. Takes effect straight away; the launcher's log says when it switches. |
+| **Debug log** | Records everything the mod syncs and writes the game's console to `console.log`, for bug reports. Applies the next time the game starts. (`-ampdebug -condebug`.) |
 
 After playing, **Save logs** copies the game's console log and the launcher's log into a folder on your desktop,
 ready to send. Any other launch options go in `%APPDATA%\AlyxMP\settings.txt` as `extra=...`.

@@ -58,12 +58,15 @@ local QUEST_CLASSES = { item_hlvr_prop_battery = true, item_hlvr_health_station_
 local QUEST_MODELS = { ["models/props/misc/keycard_001.vmdl"] = true, ["models/props/distillery/bottle_vodka.vmdl"] = true }
 
 local SCAN_RADIUS = 1400
-local LAN = GlobalSys and GlobalSys:CommandLineCheck("-amplan") or false   -- (see main.lua)
--- moving objects. (On LAN, 30: a guest knocking over a stack of boxes streams every one of them, so the
--- host's launcher takes 360 world messages a second from a guest when it's in LAN mode too, against 120;
--- Session.LanWorldLimit. Both players should tick LAN mode.)
-local SEND_RATE = LAN and 1 / 30 or 1 / 15
-local MARKER_RATE = 1 / 30    -- markers, so strokes come out the same on the other side
+-- LAN mode (switched while playing: see main.lua timing()): moving objects are sent 30 times a second
+-- instead of 15 and shown 90 ms behind instead of 120. (A guest knocking over a stack of boxes streams every
+-- one of them: the host's launcher takes 360 world messages a second from a guest whose ping is LAN-like,
+-- against 120; Session.LanWorldLimit.) Markers always go at 30, so strokes come out the same.
+local function propTiming()
+    local lan = A.LanOn and A.LanOn()
+    return lan and 1 / 30 or 1 / 15, lan and 0.09 or 0.12
+end
+local MARKER_RATE = 1 / 30
 local REST_TIME = 0.6         -- this long without moving = at rest
 local START_DIST = 6          -- an object has to leave its resting spot by this many units...
 local START_TURN = 0.35       -- ...or turn this far (axis chord, ~20 degrees) to count as moved; things that
@@ -72,7 +75,6 @@ local DOOR_TURN = 0.05        -- doors don't jiggle; a slowly swinging door woul
 local STILL_DIST = 1.5        -- while moving, it's at rest once it stays this close to one spot...
 local STILL_TURN = 0.1        -- ...and one orientation (~6 degrees) for REST_TIME
 local HELD_RESEND = 0.5       -- something we hold still is re-sent this often so the others keep it in our hands
-local PROP_INTERP = LAN and 0.09 or 0.12   -- remote objects are shown this far behind their newest update
 local PROP_TIMEOUT = 2.5      -- give an object back to physics if its mover goes quiet
 local SETTLE_TIME = 1.5       -- after an object comes to rest here, ignore its settling wobble
 local ITEM_RADIUS = 220
@@ -420,7 +422,7 @@ end
 local function propState(e)
     local st = W.props[e]
     if not st then
-        st = { e = e, snaps = {}, still = 0, rate = e:GetClassname() == "prop_dry_erase_marker" and MARKER_RATE or SEND_RATE }
+        st = { e = e, snaps = {}, still = 0, rate = e:GetClassname() == "prop_dry_erase_marker" and MARKER_RATE or nil }
         W.props[e] = st
     end
     return st
@@ -585,7 +587,7 @@ local function sendOwned(now)
             -- pocketed item means for their copy is the pickup sync's business), so stop streaming it
             st.owner = nil
             st.quietUntil = now
-        elseif st.owner == myId() and not st.remote and now - (st.lastSend or -100) >= st.rate then
+        elseif st.owner == myId() and not st.remote and now - (st.lastSend or -100) >= (st.rate or (propTiming())) then
             local still = now - (st.lastMove or 0) > REST_TIME
             if still and held(e) then
                 if now - st.lastSend >= HELD_RESEND then
@@ -616,7 +618,8 @@ local function renderRemote(now)
                 local snaps = st.snaps
                 local n = #snaps
                 if n > 0 then
-                    local rt = now - PROP_INTERP
+                    local _, interp = propTiming()
+    local rt = now - interp
                     local pos, ang
                     if rt <= snaps[1].t or n == 1 then
                         pos, ang = snaps[1].pos, snaps[1].ang

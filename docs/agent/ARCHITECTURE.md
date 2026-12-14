@@ -33,7 +33,7 @@ Lua A.Emit(...) -> print "[AMP]<verb> ..."            main.lua:95
 ## Files
 | File | Role |
 |---|---|
-| `mod/game/hlvr/scripts/vscripts/alyxmp/main.lua` (~98 KB) | Entry point; avatars ("puppets"), local state at 20 Hz (30 with `-amplan`), zones, HUD/menu (NoVR), console command handlers, game event listeners |
+| `mod/game/hlvr/scripts/vscripts/alyxmp/main.lua` (~98 KB) | Entry point; avatars ("puppets"), local state at 20 Hz (30 in LAN mode), zones, HUD/menu (NoVR), console command handlers, game event listeners |
 | `.../alyxmp/world.lua` (~101 KB) | World sync: entity identity (refs), physics props, pickups, breakables, triggers/outputs, wheels and levers, enemies, audits. **fork:** VR held/pocket tracking, held-back remote triggers, event-driven pickups and quest copies, `[AMPDBG]` debug log |
 | `.../alyxmp/zones.lua` | Generated table of the level-change triggers players can walk into, per map (generator not in the public repo) |
 | `.../alyxmp/precache.lua` | Precache |
@@ -132,8 +132,8 @@ as attributes: `amp_h` (a hash of class|model) and `amp_x/y/z` (where the entity
 progress · `nh`/`np`/`ne` host enemy health/position/target · `nd` guest damage to an enemy · `sh` shot tracer ·
 `na` host audit of living enemies · `pa` host resting position of moved props · `J <msg>` journal catch-up.
 
-**Ownership.** Whoever's game moves a prop simulates it and streams it at 15 Hz (30 with `-amplan`; markers
-30 Hz); the others call `DisableMotion()` and follow it, shown 120 ms behind (90 with `-amplan`). **fork:** never
+**Ownership.** Whoever's game moves a prop simulates it and streams it at 15 Hz (30 in LAN mode; markers
+30 Hz); the others call `DisableMotion()` and follow it, shown 120 ms behind (90 in LAN mode). **fork:** never
 an item the local player holds or pockets (`held()`), and a pocketed item isn't streamed. When two players move the same prop, the lower id wins.
 A guest only claims props that start moving within `CLAIM_RANGE` 200 of them; the host streams the rest.
 
@@ -212,14 +212,17 @@ logged only (nothing synced): health stations (`item_healthcharger` outputs with
   resync), `/checkpoint` (host: `load autosave` for everyone). **fork:** the launcher's buttons call the same code;
   a guest's "Go to them" is sent to the host as `/tp <name>`.
 - **fork: LAN discovery:** see `Lan.cs` above. Guest message rate limits (`Session.Limits`: World 120/s,
-  State 40/s) cap how far `-amplan` can raise send rates. **fork:** a host with LAN mode ticked takes World
+  State 40/s) cap how far LAN mode can raise send rates. **fork:** a host with LAN mode on takes World
   360/s (`Session.LanWorldLimit`), for LAN-mode guests' 30 Hz object updates.
 - **VR guest of a NoVR host:** a NoVR save has no VR hands, so the guest gets `map <name>` plus the host's journal
   (SyncMap) instead of the save.
 
 ## Tuning constants that matter
 main.lua: `INTERP_MIN` 0.1 (LAN 0.05), `INTERP_MAX` 0.35 (LAN 0.2), `INTERP_BASE` 0.06 (LAN 0.04), `EXTRAP` 0.25,
-`TELEPORT_DIST` 260, `SEND_INTERVAL` 0.05 (LAN 1/30), `HEARTBEAT` 0.5. LAN = launch option `-amplan`.
+`TELEPORT_DIST` 260, state send interval 0.05 (LAN 1/30), `HEARTBEAT` 0.5. **fork:** LAN = `amp_cfg lan 1`,
+which the launcher sends from its LAN: Auto/On/Off choice (`Session.UpdateLan`: Auto is on once every guest's ping
+has been under 15 ms for 3 ticks, off after 3 over 30 ms or unknown); read live through `timing()` (main.lua) and
+`propTiming()` (world.lua). Launch option `-amplan` forces it on.
 world.lua: `SEND_RATE` 1/15 (LAN 1/30), `PROP_INTERP` 0.12 (LAN 0.09), `CLAIM_RANGE` 200, `NPC_POS_STEP` 24,
 `AUDIT_EVERY` 4, `ITEM_RADIUS` 220, `IO_RANGE_DEFAULT` 220, `IO_ECHO` 1.5, `IO_DUPLICATE` 3.
 Session timers: tick 1 s, world flush 15 ms.

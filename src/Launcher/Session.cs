@@ -335,6 +335,7 @@ namespace AlyxMP
             game.Send("amp_cfg role -");
             game.Send("amp_cfg id 0");
             game.Send("amp_clear");
+            UpdateLan();   // (off: not in a session)
             Status = "Not in a session";
             Publish();
         }
@@ -387,10 +388,67 @@ namespace AlyxMP
             foreach (var kv in prefs.GameConfig()) game.Send($"amp_cfg {kv.Key} {kv.Value}");
         }
 
+        // LAN mode: the mod's LAN timing (players and objects sent more often, shown closer to live), switched in the
+        // running game with amp_cfg lan. "auto" turns it on once every ping has been under LanOnMs for LanSettle
+        // ticks, and off once one has been over LanOffMs (or unknown) for as long. Each launcher decides for itself
+        // from the pings it already has (a host measures each guest's; a guest gets everyone's in the roster), so
+        // nothing new goes over the wire.
+        const int LanOnMs = 15, LanOffMs = 30, LanSettle = 3;
+        bool lanOn;
+        int lanGood, lanBad;
+
+        /// <summary>Whether LAN timing is on in this session now.</summary>
+        public bool LanOn => lanOn;
+
+        /// <summary>The worst ping that matters for LAN mode: every guest's to the host; -1 if one isn't known yet.</summary>
+        int WorstPing()
+        {
+            var pings = players.Values.Where(p => p.Id != 1).Select(p => p.PingMs).ToList();
+            if (pings.Count == 0 || pings.Any(ms => ms < 0)) return -1;
+            return pings.Max();
+        }
+
+        /// <summary>Auto LAN mode, one tick: whether it should be on, given the worst ping now (-1: not known).</summary>
+        internal static bool NextLan(bool on, int worst, ref int good, ref int bad)
+        {
+            if (worst >= 0 && worst < LanOnMs) { good++; bad = 0; }
+            else if (worst < 0 || worst > LanOffMs) { bad++; good = 0; }
+            else { good = 0; bad = 0; }   // (in between: stays as it is)
+            return on ? bad < LanSettle : good >= LanSettle;
+        }
+
+        void UpdateLan()
+        {
+            var mode = Prefs?.LanMode ?? "auto";
+            bool want;
+            string why;
+            if (!Active) { want = false; why = "not in a session"; }
+            else if (mode == "on") { want = true; why = "LAN mode set to On"; }
+            else if (mode == "off") { want = false; why = "LAN mode set to Off"; }
+            else
+            {
+                int worst = WorstPing();
+                want = NextLan(lanOn, worst, ref lanGood, ref lanBad);
+                why = worst < 0 ? "ping not known yet" : $"ping {worst} ms";
+            }
+            if (want == lanOn) return;
+            lanOn = want;
+            lanGood = lanBad = 0;
+            // a guest's world-message allowance follows (Allowed)
+            foreach (var p in players.Values) p.Limits.Remove(Msg.World);
+            game.Send($"amp_cfg lan {(lanOn ? 1 : 0)}");
+            Log?.Invoke($"LAN mode {(lanOn ? "on" : "off")} ({why}).");
+        }
+
+        /// <summary>The LAN mode choice changed in the launcher (any thread).</summary>
+        public void ApplyLanMode() => Post(UpdateLan);
+
         void ApplyMpConfig()
         {
             SendScreenSize(true);
             SendPrefs();
+            if (!Active && lanOn) UpdateLan();
+            game.Send($"amp_cfg lan {(lanOn ? 1 : 0)}");
             // VR: HLA waits on "press trigger to start" after loads; joining and respawning load, so skip it
             if (game.IsVR) game.Send("hlvr_auto_dismiss_loading 1");
             // in a shared game nobody's world may stop: opening the console (NoVR binds it to C) mustn't pause
@@ -452,7 +510,7 @@ namespace AlyxMP
             if (!Limits.TryGetValue(type, out var lim)) return true;
             // a LAN-mode host takes LAN-mode guests' faster object updates (world.lua SEND_RATE: 30 a second
             // for each moving object, against 15); the network can carry it
-            if (type == Msg.World && Prefs != null && Prefs.LanMode) lim = LanWorldLimit;
+            if (type == Msg.World && lanOn) lim = LanWorldLimit;
             if (!p.Limits.TryGetValue(type, out var b)) p.Limits[type] = b = new Bucket(lim[0], lim[1]);
             if (b.Take()) return true;
             var now = DateTime.UtcNow;
@@ -1456,6 +1514,7 @@ namespace AlyxMP
             if (holding && ticks % 5 == 0) game.Send($"amp_hold 1 {holdWaiting}");
             if (IsHost) HostTick(now);
             else ClientTick(now);
+            UpdateLan();
             Publish();
         }
 

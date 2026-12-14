@@ -43,7 +43,7 @@ namespace AlyxMP
         readonly Button saveButton = Theme.Button("SAVE NOW");
         readonly Button bringAllButton = Theme.Button("BRING EVERYONE HERE");
         readonly Button checkpointButton = Theme.Button("RESTART CHECKPOINT");
-        readonly CheckBox lanModeCheck = Theme.Check("LAN mode");
+        readonly Button lanModeButton = Theme.Button("LAN: Auto");
         readonly CheckBox debugCheck = Theme.Check("Debug log");
         readonly Button saveLogsButton = Theme.Button("SAVE LOGS");
         bool savingLogs;
@@ -284,11 +284,18 @@ namespace AlyxMP
             checkpointButton.SetBounds(210, 114, 186, 26);
             checkpointButton.Click += (s, e) => ConfirmCheckpoint();
             tips.SetToolTip(checkpointButton, "Host: everyone back to your last checkpoint (autosave).");
-            lanModeCheck.Location = new Point(14, 152);
-            lanModeCheck.AutoSize = true;
-            tips.SetToolTip(lanModeCheck, "For playing on your home network: other players are shown closer to live, with more " +
-                "frequent updates. Takes effect the next time you launch. Everyone should use the same setting.");
-            debugCheck.Location = new Point(118, 152);
+            lanModeButton.SetBounds(14, 148, 104, 26);
+            lanModeButton.Click += (s, e) =>
+            {
+                settings.LanMode = settings.LanMode == "auto" ? "on" : settings.LanMode == "on" ? "off" : "auto";
+                ShowLanMode();
+                settings.Save();
+                session.ApplyLanMode();
+            };
+            tips.SetToolTip(lanModeButton, "LAN mode shows other players closer to live, with more frequent updates. Click to " +
+                "switch: Auto (on while everyone's ping is under 15 ms, as on a home network), On, or Off. Takes " +
+                "effect straight away; the log says when it switches.");
+            debugCheck.Location = new Point(128, 152);
             debugCheck.AutoSize = true;
             tips.SetToolTip(debugCheck, "Records everything the mod syncs in the game's console log, for bug reports. " +
                 "Takes effect the next time you launch.");
@@ -297,7 +304,7 @@ namespace AlyxMP
             tips.SetToolTip(saveLogsButton, "Copies the game's console log and this launcher's log into a folder on your " +
                 "desktop, ready to send.");
             gameBox.Controls.AddRange(new Control[] { launchButton, resyncButton, leaveButton, bringAllButton, checkpointButton,
-                lanModeCheck, debugCheck, saveLogsButton });
+                lanModeButton, debugCheck, saveLogsButton });
             Controls.Add(gameBox);
 
             // players
@@ -380,9 +387,14 @@ namespace AlyxMP
             portBox.Text = settings.Port.ToString();
             upnpCheck.Checked = settings.Upnp;
             lanCheck.Checked = settings.LanShow;
-            lanModeCheck.Checked = settings.LanMode;
+            ShowLanMode();
             debugCheck.Checked = settings.DebugLog;
             joinBox.Text = settings.JoinAddress;
+        }
+
+        void ShowLanMode()
+        {
+            lanModeButton.Text = settings.LanMode == "on" ? "LAN: On" : settings.LanMode == "off" ? "LAN: Off" : "LAN: Auto";
         }
 
         void SaveSettings()
@@ -391,7 +403,6 @@ namespace AlyxMP
             if (int.TryParse(portBox.Text, out var port) && port > 0 && port < 65536) settings.Port = port;
             settings.Upnp = upnpCheck.Checked;
             settings.LanShow = lanCheck.Checked;
-            settings.LanMode = lanModeCheck.Checked;
             settings.DebugLog = debugCheck.Checked;
             settings.JoinAddress = joinBox.Text.Trim();
             settings.Save();

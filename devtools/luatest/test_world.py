@@ -478,6 +478,24 @@ def test_lan_mode_shows_the_other_player_closer_to_live():
     assert lan.guest.lua.eval("AMP.puppets[1].interp") < 0.1
 
 
+def test_lan_mode_switches_while_playing():
+    """The launcher turns LAN timing on and off in a running game (amp_cfg lan 1/0), from the measured ping."""
+    s = world_session()
+    s.run(2.0)
+    assert not s.guest.lua.eval("AMP.LanOn()")
+    for g in (s.host, s.guest):
+        g.exec("amp_cfg lan 1")
+    s.run(1.0)
+    assert s.guest.lua.eval("AMP.LanOn()")
+    assert s.guest.lua.eval("AMP.puppets[1].interp") < 0.1
+    for g in (s.host, s.guest):
+        g.exec("amp_cfg lan 0")
+    s.run(1.0)
+    assert not s.guest.lua.eval("AMP.LanOn()")
+    assert s.guest.lua.eval("AMP.puppets[1].interp") >= 0.1
+    assert s.errors() == {}
+
+
 def test_pickup_far_from_the_hands_marks_nothing():
     """An item of the same class across the room isn't the one in your hand."""
     s = world_session()

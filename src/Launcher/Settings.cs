@@ -19,7 +19,7 @@ namespace AlyxMP
         public bool Windowed = true;
         public int VConPort = 29000;
         public string ExtraArgs = "";
-        public bool LanMode;                // launch with -amplan (LAN timing in the mod)
+        public string LanMode = "auto";     // LAN timing in the mod: "auto" (from the ping), "on", "off" (Session.UpdateLan)
         public bool DebugLog;               // launch with -ampdebug -condebug (sync log, console written to a file)
         public string GameDir = "";
         public bool AutoUpdate;             // install new versions by themselves (Updater)
@@ -55,7 +55,8 @@ namespace AlyxMP
                 if (d.TryGetValue("windowed", out v)) s.Windowed = v == "1";
                 if (d.TryGetValue("vconport", out v) && int.TryParse(v, out var vp)) s.VConPort = vp;
                 if (d.TryGetValue("extra", out v)) s.ExtraArgs = v;
-                if (d.TryGetValue("lanmode", out v)) s.LanMode = v == "1";
+                // ("1"/"0" from the old checkbox: ticked = on; unticked was the default, so it becomes auto)
+                if (d.TryGetValue("lanmode", out v)) s.LanMode = v == "1" || v == "on" ? "on" : v == "off" ? "off" : "auto";
                 if (d.TryGetValue("debuglog", out v)) s.DebugLog = v == "1";
                 s.TakeFlagsFromExtra();
                 if (d.TryGetValue("gamedir", out v)) s.GameDir = v;
@@ -81,18 +82,20 @@ namespace AlyxMP
             var kept = new List<string>();
             foreach (var arg in ExtraArgs.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries))
             {
-                if (arg == "-amplan") LanMode = true;
+                if (arg == "-amplan") LanMode = "on";
                 else if (arg == "-ampdebug" || arg == "-condebug") DebugLog = true;
                 else kept.Add(arg);
             }
             ExtraArgs = string.Join(" ", kept);
         }
 
-        /// <summary>Everything added to the game's command line: the checkboxes' flags, then "extra=".</summary>
+        /// <summary>
+        /// Everything added to the game's command line: the Debug log flags, then "extra=". (LAN mode isn't a launch
+        /// option any more: the session switches it in the running game, amp_cfg lan.)
+        /// </summary>
         public string LaunchExtras()
         {
             var args = new List<string>();
-            if (LanMode) args.Add("-amplan");
             if (DebugLog) { args.Add("-ampdebug"); args.Add("-condebug"); }
             if (!string.IsNullOrWhiteSpace(ExtraArgs)) args.Add(ExtraArgs.Trim());
             return string.Join(" ", args);
@@ -145,7 +148,7 @@ namespace AlyxMP
                     "windowed=" + (Windowed ? "1" : "0"),
                     "vconport=" + VConPort,
                     "extra=" + ExtraArgs,
-                    "lanmode=" + (LanMode ? "1" : "0"),
+                    "lanmode=" + LanMode,
                     "debuglog=" + (DebugLog ? "1" : "0"),
                     "gamedir=" + GameDir,
                     "autoupdate=" + (AutoUpdate ? "1" : "0"),

@@ -29,7 +29,8 @@ github.com/Requiem-Software/AlyxMP (GPL-3.0, upstream author "Hiorac") v0.6.2, c
   station are built (plan, "Fix status"); the station needs a session's debug log first.
 - They want: low latency on LAN (bandwidth isn't a concern), finding LAN games automatically, and launcher
   buttons for resync and teleport (console commands can't be reached from VR). All three are built (LAN timing
-  behind the launcher's LAN mode checkbox), plus Debug log / Save logs for their sessions. None of it has been
+  switched on automatically from the measured ping: the launcher's LAN: Auto/On/Off button), plus Debug log /
+  Save logs for their sessions. None of it has been
   tried in a real session yet.
 - They can't test alone (two people, two headsets). Their sessions are normal play with logging on.
 
@@ -84,14 +85,18 @@ digest). So to publish a fork release:
 
 ## Launch options the mod reads
 The launcher starts the game itself (`steam -applaunch`) and logs the arguments it launched with. Its Game box
-has checkboxes for the first two (`Settings.LanMode`/`DebugLog`, keys `lanmode`/`debuglog`; `Settings.LaunchExtras`
-builds the arguments). Anything else goes in `%APPDATA%\AlyxMP\settings.txt` as `extra=...`; on load,
-`-amplan`/`-ampdebug`/`-condebug` found there are moved into the checkboxes.
+has a checkbox for Debug log (`Settings.DebugLog`, key `debuglog`; `Settings.LaunchExtras` builds the arguments).
+Anything else goes in `%APPDATA%\AlyxMP\settings.txt` as `extra=...`; on load, `-ampdebug`/`-condebug` found there
+are moved into the checkbox, and `-amplan` becomes LAN mode On.
 - `-ampdebug -condebug` (**Debug log**): `[AMPDBG]` lines for everything the world sync does; `-condebug` writes
   the console to `console.log`. **Save logs** (`MainForm.SaveLogs`) copies the newest `console.log` under the game
   folder (`FindConsoleLog`; its exact location is still unconfirmed) and the launcher's log to
   `Desktop\AlyxMP logs\<date>_<host|guest>_<name>\`.
-- `-amplan` (**LAN mode**): LAN timing (see main.lua `LAN`, world.lua `LAN`).
+- **LAN mode** is not a launch option any more: the launcher switches LAN timing in the running game with
+  `amp_cfg lan 1/0` (main.lua `timing()`, world.lua `propTiming()`). The Game box's **LAN: Auto/On/Off** button
+  (`Settings.LanMode`, key `lanmode`); Auto is `Session.UpdateLan`/`NextLan`: on after 3 ticks with every guest's
+  ping under 15 ms, off after 3 over 30 ms or unknown. A host in LAN mode also takes 360 world messages/s from a
+  guest. `-amplan` still forces LAN timing on in the game.
 - `-novr` makes the mod treat the game as NoVR (`IS_VR` in main.lua), including the game's built-in fake-VR mode.
 
 The user's sessions are "play normally with logging, send logs", not step-by-step tests: batch fixes so one
@@ -103,7 +108,7 @@ id 2, both VR) against a fake HL:Alyx engine, with a launcher-style relay. Run i
 `devtools\luatest\run.ps1` (creates the venv on first use) or
 `devtools\luatest\.venv\Scripts\python -I devtools\luatest\run_tests.py`. Known bugs from
 `docs/VR_IMPROVEMENT_PLAN.md` are written as `xfail` tests; when a fix makes one XPASS, remove its marker.
-C1, C2, C3 and H4 are fixed (see "Fix status" in the plan); none have known-bug markers left. 53 tests pass.
+C1, C2, C3 and H4 are fixed (see "Fix status" in the plan); none have known-bug markers left. 54 tests pass.
 world.lua's main chunk is at Lua 5.1's 200-locals limit: put new helpers in a table (`HK`, `W`), not new
 top-level locals.
 `Scenario.add(..., mins="x y z", maxs="x y z")` gives an entity a real volume (triggers); `russell_lab_session`

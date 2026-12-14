@@ -8,12 +8,12 @@ noticing when they come up anyway. Afterwards, send the console logs from both P
 1. Close the game and the launcher, then run this fork's `AlyxMP-Setup.exe` (build it with `build.ps1`; it lands
    in `dist\`) and press **Install**. Both PCs need
    it: each game protects its own hands and pockets. The launcher should then show **v0.6.2-vr**.
-2. In the launcher's **Game** box, tick **LAN mode** and **Debug log** (both PCs; the launcher remembers them).
-   - **Debug log** records everything the mod syncs and has the game write its console to a file.
-   - **LAN mode** shows the other player closer to live.
-
-   They take effect when the game starts. When you press Launch, the launcher's log lists the options it used:
-   `-amplan -ampdebug -condebug` should be there.
+2. In the launcher's **Game** box, tick **Debug log** (both PCs; the launcher remembers it). It records
+   everything the mod syncs and has the game write its console to a file. It takes effect when the game starts:
+   when you press Launch, the launcher's log lists the options it used, and `-ampdebug -condebug` should be
+   there.
+   - Leave the button next to it on **LAN: Auto**. Once you're connected, the launcher's log should say
+     "LAN mode on (ping N ms)" within a few seconds. If it doesn't, note the ping shown in the player list.
 3. If your wrist pockets are currently broken, the **host** loads one of their own saves from before they
    disappeared, then the guest joins. Old saves keep the broken pockets.
 
@@ -71,7 +71,7 @@ Write down roughly when it happened (the chapter, or "just after the elevator"),
 **Gun upgrades** (just do this once, for the log)
 - [ ] With **Debug log** on, switch weapons a few times, and note when someone upgrades a gun.
 
-**Feel (with `-amplan`)**
+**Feel (with LAN mode on)**
 - [ ] Does the other player's movement look smooth, or jittery?
 - [ ] Do thrown objects look smooth?
 
