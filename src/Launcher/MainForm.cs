@@ -18,7 +18,13 @@ namespace AlyxMP
         readonly TextBox nameBox = Theme.TextBox();
         readonly TextBox portBox = Theme.TextBox();
         readonly TextBox hostPwBox = Theme.TextBox();
-        readonly CheckBox upnpCheck = Theme.Check("Open the port on my router automatically (UPnP)");
+        readonly CheckBox upnpCheck = Theme.Check("Open my router's port (UPnP)");
+        readonly CheckBox lanCheck = Theme.Check("Show on my network");
+        readonly ListBox lanList = new ListBox();
+        readonly Label lanHint = Theme.Label("Games on your network - double-click to join:", Theme.Ui, Theme.Muted);
+        int hostPort;                 // what we're hosting with, for the network announcement
+        bool hostHasPassword;
+        DateTime nextAnnounce;
         readonly Button hostButton = Theme.Button("START HOSTING", true);
         readonly Label shareLabel = Theme.Label("", Theme.UiBold, Theme.Accent);
         readonly Button copyButton = Theme.Button("Copy");
@@ -32,6 +38,15 @@ namespace AlyxMP
         readonly Button resyncButton = Theme.Button("RESYNC MY WORLD");
         readonly Button leaveButton = Theme.Button("LEAVE SESSION");
         readonly ListView playerList = new ListView();
+        // what the /tp, /stuck and /checkpoint chat commands do, for players in a headset
+        readonly Button goToButton = Theme.Button("GO TO THEM");
+        readonly Button bringButton = Theme.Button("BRING HERE");
+        readonly Button stuckButton = Theme.Button("I'M STUCK");
+        readonly Button saveButton = Theme.Button("SAVE NOW");
+        readonly Button bringAllButton = Theme.Button("BRING EVERYONE HERE");
+        readonly Button checkpointButton = Theme.Button("RESTART CHECKPOINT");
+        readonly ToolTip tips = new ToolTip();
+        int selectedId;               // the player picked in the list (the list is rebuilt as pings change)
         readonly RichTextBox chatBox = Theme.LogBox();
         readonly TextBox chatInput = Theme.TextBox();
         readonly Button chatSend = Theme.Button("Send");
@@ -78,7 +93,7 @@ namespace AlyxMP
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (Exception) { }
 
             BuildLayout();
-            Theme.ScaleLayout(this, new Size(900, 640));
+            Theme.ScaleLayout(this, new Size(900, 680));
             foreach (ColumnHeader col in playerList.Columns) col.Width = Theme.Px(col.Width);
             LoadSettings();
 
@@ -86,6 +101,7 @@ namespace AlyxMP
             session.Log += msg => Ui(() => AddLog(msg, Theme.Text));
             session.Chat += (name, text) => Ui(() => Theme.AppendLine(chatBox, $"{name}: {text}", Theme.Text));
             session.Changed += () => Ui(RefreshState);
+            Lan.Listen(msg => Ui(() => AddLog(msg, Theme.Muted)));
             refresh.Tick += (s, e) => RefreshState();
             refresh.Start();
             chatOverlay = new ChatOverlay(text => session.SendChat(text), () => session.Active);
@@ -214,6 +230,10 @@ namespace AlyxMP
             pwLabel.Location = new Point(130, 34);
             hostPwBox.SetBounds(250, 31, 146, 22);
             upnpCheck.Location = new Point(14, 62);
+            lanCheck.Location = new Point(236, 62);
+            tips.SetToolTip(upnpCheck, "Asks your router to open the port, so friends can join over the internet.");
+            tips.SetToolTip(lanCheck, "Lists your game for other launchers on your home network, so they can join without " +
+                "typing the address. Anyone on your network can see the join code.");
             hostButton.SetBounds(14, 88, 382, 34);
             hostButton.Click += (s, e) => ToggleHost();
             shareLabel.Location = new Point(14, 132);
@@ -224,41 +244,78 @@ namespace AlyxMP
             StyleLink(publicIpLink);
             publicIpLink.Visible = false;
             publicIpLink.LinkClicked += (s, e) => ShowPublicIp();
-            host.Controls.AddRange(new Control[] { portLabel, portBox, pwLabel, hostPwBox, upnpCheck, hostButton, shareLabel, copyButton, publicIpLink });
+            host.Controls.AddRange(new Control[] { portLabel, portBox, pwLabel, hostPwBox, upnpCheck, lanCheck, hostButton, shareLabel, copyButton, publicIpLink });
             Controls.Add(host);
 
             // join
-            var join = Theme.Section("Join a game", new Rectangle(20, 316, 410, 104));
+            var join = Theme.Section("Join a game", new Rectangle(20, 316, 410, 168));
+            lanHint.Location = new Point(14, 28);
+            lanList.SetBounds(14, 46, 382, 50);
+            lanList.BorderStyle = BorderStyle.None;
+            lanList.BackColor = Theme.Field;
+            lanList.ForeColor = Theme.Text;
+            lanList.Font = Theme.Ui;
+            lanList.IntegralHeight = false;
+            lanList.SelectedIndexChanged += (s, e) =>
+            {
+                if (lanList.SelectedItem is LanGame g) joinBox.Text = g.Address;
+            };
+            lanList.DoubleClick += (s, e) => { if (lanList.SelectedItem is LanGame g) JoinLan(g); };
             var addrLabel = Theme.Label("Address");
-            addrLabel.Location = new Point(14, 34);
-            joinBox.SetBounds(80, 31, 316, 22);
+            addrLabel.Location = new Point(14, 107);
+            joinBox.SetBounds(80, 104, 316, 22);
             var jpwLabel = Theme.Label("Password");
-            jpwLabel.Location = new Point(14, 66);
-            joinPwBox.SetBounds(80, 63, 150, 22);
-            joinButton.SetBounds(246, 60, 150, 32);
+            jpwLabel.Location = new Point(14, 139);
+            joinPwBox.SetBounds(80, 136, 150, 22);
+            joinButton.SetBounds(246, 131, 150, 30);
             joinButton.Click += (s, e) => DoJoin();
             joinBox.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; DoJoin(); } };
-            join.Controls.AddRange(new Control[] { addrLabel, joinBox, jpwLabel, joinPwBox, joinButton });
+            join.Controls.AddRange(new Control[] { lanHint, lanList, addrLabel, joinBox, jpwLabel, joinPwBox, joinButton });
             Controls.Add(join);
 
             // game
-            var gameBox = Theme.Section("Game", new Rectangle(20, 428, 410, 192));
+            var gameBox = Theme.Section("Game", new Rectangle(20, 492, 410, 172));
             novrCheck.Location = new Point(14, 32);
-            windowedCheck.Location = new Point(14, 56);
-            launchButton.SetBounds(14, 80, 382, 38);
+            windowedCheck.Location = new Point(316, 32);
+            launchButton.SetBounds(14, 56, 382, 38);
             launchButton.Click += (s, e) => LaunchGame();
-            resyncButton.SetBounds(14, 126, 186, 30);
+            resyncButton.SetBounds(14, 102, 186, 30);
             resyncButton.Click += (s, e) => session.Resync();
-            leaveButton.SetBounds(210, 126, 186, 30);
+            leaveButton.SetBounds(210, 102, 186, 30);
             leaveButton.Click += (s, e) => LeaveSession();
-            var hint = Theme.Label("Resync loads the host's latest save if your world got out of step.", Theme.Ui, Theme.Muted);
-            hint.Location = new Point(14, 166);
-            gameBox.Controls.AddRange(new Control[] { novrCheck, windowedCheck, launchButton, resyncButton, leaveButton, hint });
+            tips.SetToolTip(resyncButton, "Loads the host's latest save if your world got out of step (the host: sends it to everyone).");
+            bringAllButton.SetBounds(14, 138, 186, 26);
+            bringAllButton.Click += (s, e) => session.BringAll();
+            tips.SetToolTip(bringAllButton, "Host: teleports everyone in your level next to you.");
+            checkpointButton.SetBounds(210, 138, 186, 26);
+            checkpointButton.Click += (s, e) => ConfirmCheckpoint();
+            tips.SetToolTip(checkpointButton, "Host: everyone back to your last checkpoint (autosave).");
+            gameBox.Controls.AddRange(new Control[] { novrCheck, windowedCheck, launchButton, resyncButton, leaveButton, bringAllButton, checkpointButton });
             Controls.Add(gameBox);
 
             // players
             var playersBox = Theme.Section("Players", new Rectangle(450, 92, 430, 170));
-            playerList.SetBounds(10, 26, 410, 134);
+            playerList.SetBounds(10, 26, 410, 98);
+            playerList.MultiSelect = false;
+            playerList.HideSelection = false;
+            playerList.SelectedIndexChanged += (s, e) =>
+            {
+                if (playerList.SelectedItems.Count > 0 && playerList.SelectedItems[0].Tag is PlayerView sel) selectedId = sel.Id;
+                RefreshButtons();
+            };
+            goToButton.SetBounds(10, 130, 98, 30);
+            goToButton.Click += (s, e) => { if (selectedId != 0) session.GoTo(selectedId); };
+            tips.SetToolTip(goToButton, "Teleports you next to the player picked in the list.");
+            bringButton.SetBounds(114, 130, 98, 30);
+            bringButton.Click += (s, e) => { if (selectedId != 0) session.Bring(selectedId); };
+            tips.SetToolTip(bringButton, "Host: teleports the player picked in the list next to you.");
+            stuckButton.SetBounds(218, 130, 98, 30);
+            stuckButton.Click += (s, e) => session.Stuck();
+            tips.SetToolTip(stuckButton, "Reloads you into the host's world, next to them.");
+            saveButton.SetBounds(322, 130, 98, 30);
+            saveButton.Click += (s, e) => session.SaveGame();
+            tips.SetToolTip(saveButton, "The host saves now (a guest asks the host to).");
+            playersBox.Controls.AddRange(new Control[] { goToButton, bringButton, stuckButton, saveButton });
             playerList.View = View.Details;
             playerList.FullRowSelect = true;
             playerList.HeaderStyle = ColumnHeaderStyle.Nonclickable;
@@ -297,8 +354,8 @@ namespace AlyxMP
             Controls.Add(chat);
 
             // log
-            var log = Theme.Section("Log", new Rectangle(450, 450, 430, 170));
-            logBox.SetBounds(10, 26, 410, 134);
+            var log = Theme.Section("Log", new Rectangle(450, 450, 430, 214));
+            logBox.SetBounds(10, 26, 410, 178);
             log.Controls.Add(logBox);
             Controls.Add(log);
         }
@@ -315,6 +372,7 @@ namespace AlyxMP
             nameBox.Text = settings.Name;
             portBox.Text = settings.Port.ToString();
             upnpCheck.Checked = settings.Upnp;
+            lanCheck.Checked = settings.LanShow;
             joinBox.Text = settings.JoinAddress;
             novrCheck.Checked = settings.NoVR;
             windowedCheck.Checked = settings.Windowed;
@@ -325,6 +383,7 @@ namespace AlyxMP
             settings.Name = nameBox.Text.Trim();
             if (int.TryParse(portBox.Text, out var port) && port > 0 && port < 65536) settings.Port = port;
             settings.Upnp = upnpCheck.Checked;
+            settings.LanShow = lanCheck.Checked;
             settings.JoinAddress = joinBox.Text.Trim();
             if (novrCheck.Enabled) settings.NoVR = novrCheck.Checked;
             settings.Windowed = windowedCheck.Checked;
@@ -348,6 +407,8 @@ namespace AlyxMP
             SaveSettings();
             joinCode = JoinProof.NewCode();
             session.Host(nameBox.Text, port, hostPwBox.Text, joinCode);
+            hostPort = port;
+            hostHasPassword = hostPwBox.Text.Length > 0;
             var lan = Upnp.LocalIp();
             ShowShare($"{lan}:{port}", IsPrivate(lan) ? "Same network: " : "Friends join with: ");
             if (upnpCheck.Checked)
@@ -429,6 +490,57 @@ namespace AlyxMP
             SaveSettings();
             session.Join(nameBox.Text, joinBox.Text, joinPwBox.Text);
             if (!GamePaths.GameRunning() && !suppressAutoLaunch) LaunchGame();
+        }
+
+        void JoinLan(LanGame g)
+        {
+            if (!g.Compatible)
+            {
+                AddLog($"{g.Host.Replace('_', ' ')} is running a different version of Alyx MP - you both need the same one.", Theme.Bad);
+                return;
+            }
+            joinBox.Text = g.Address;
+            if (g.Password && joinPwBox.Text.Length == 0)
+            {
+                AddLog("This game needs a password: type it, then press Join.", Theme.Text);
+                joinPwBox.Focus();
+                return;
+            }
+            DoJoin();
+        }
+
+        /// <summary>Every half second: announce our hosted game, and show the games others announce.</summary>
+        void RefreshLan()
+        {
+            var now = DateTime.UtcNow;
+            if (session.Active && session.IsHost && lanCheck.Checked && joinCode != null && now >= nextAnnounce)
+            {
+                nextAnnounce = now.AddSeconds(1);
+                var p = session.Players;
+                var map = game.Map == "startup" ? null : game.Map;
+                string name = nameBox.Text, code = joinCode;
+                int port = hostPort;
+                bool pw = hostHasPassword;
+                Task.Run(() => Lan.Announce(name, map, p.Count, Session.MaxPlayers, pw, port, code));
+            }
+            // (in a session the list has nothing to offer)
+            var games = session.Active ? new List<LanGame>() : Lan.Games();
+            var shown = lanList.Items.Cast<LanGame>().ToList();
+            if (shown.Count != games.Count || shown.Where((g, i) => g.Key != games[i].Key || g.ToString() != games[i].ToString()).Any())
+            {
+                var keep = (lanList.SelectedItem as LanGame)?.Key;
+                lanList.BeginUpdate();
+                lanList.Items.Clear();
+                foreach (var g in games)
+                {
+                    lanList.Items.Add(g);
+                    if (g.Key == keep) lanList.SelectedItem = g;
+                }
+                lanList.EndUpdate();
+            }
+            lanHint.Text = session.Active ? "" : games.Count == 0
+                ? "Looking for games on your network..."
+                : "Games on your network - double-click to join:";
         }
 
         void LeaveSession()
@@ -645,14 +757,39 @@ namespace AlyxMP
             {
                 playerList.BeginUpdate();
                 playerList.Items.Clear();
+                var keep = selectedId;
                 foreach (var p in rows)
                 {
                     var name = p.Name + (p.IsYou && p.IsHost ? " (you, host)" : p.IsYou ? " (you)" : p.IsHost ? " (host)" : "");
                     var item = new ListViewItem(new[] { name, p.Map ?? "-", p.Ping >= 0 ? p.Ping + " ms" : "" }) { Tag = p };
                     playerList.Items.Add(item);
+                    if (p.Id == keep) item.Selected = true;
                 }
+                selectedId = rows.Any(p => p.Id == keep) ? keep : 0;
                 playerList.EndUpdate();
             }
+            RefreshButtons();
+            RefreshLan();
+        }
+
+        /// <summary>Which of the teleport / save buttons make sense right now.</summary>
+        void RefreshButtons()
+        {
+            var sel = session.Players.FirstOrDefault(p => p.Id == selectedId);
+            bool other = session.Active && sel != null && !sel.IsYou;
+            goToButton.Enabled = other;
+            bringButton.Enabled = other && session.IsHost;
+            stuckButton.Enabled = session.Active && !session.IsHost;
+            saveButton.Enabled = session.Active;
+            bringAllButton.Enabled = session.Active && session.IsHost && session.Players.Count > 1;
+            checkpointButton.Enabled = session.Active && session.IsHost;
+        }
+
+        void ConfirmCheckpoint()
+        {
+            var answer = MessageBox.Show(this, "Restart everyone from your last checkpoint? Progress since then is lost.",
+                "Restart from checkpoint", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+            if (answer == DialogResult.Yes) session.Checkpoint();
         }
 
         static bool SameRow(ListViewItem item, PlayerView p) =>

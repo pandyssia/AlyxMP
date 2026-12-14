@@ -14,6 +14,7 @@ namespace AlyxMP
         public string JoinAddress = "";
         public int Port = Session.DefaultPort;
         public bool Upnp = true;
+        public bool LanShow = true;         // announce a hosted game on the local network (Lan)
         public bool NoVR = true;
         public bool Windowed = true;
         public int VConPort = 29000;
@@ -47,6 +48,7 @@ namespace AlyxMP
                 if (d.TryGetValue("join", out v)) s.JoinAddress = v;
                 if (d.TryGetValue("port", out v) && int.TryParse(v, out var port)) s.Port = port;
                 if (d.TryGetValue("upnp", out v)) s.Upnp = v == "1";
+                if (d.TryGetValue("lanshow", out v)) s.LanShow = v == "1";
                 if (d.TryGetValue("novr", out v)) s.NoVR = v == "1";
                 if (d.TryGetValue("windowed", out v)) s.Windowed = v == "1";
                 if (d.TryGetValue("vconport", out v) && int.TryParse(v, out var vp)) s.VConPort = vp;
@@ -107,6 +109,7 @@ namespace AlyxMP
                     "join=" + JoinAddress,
                     "port=" + Port,
                     "upnp=" + (Upnp ? "1" : "0"),
+                    "lanshow=" + (LanShow ? "1" : "0"),
                     "novr=" + (NoVR ? "1" : "0"),
                     "windowed=" + (Windowed ? "1" : "0"),
                     "vconport=" + VConPort,

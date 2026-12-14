@@ -196,6 +196,32 @@ namespace AlyxMP
         /// <summary>Save from the in-game menu: the host saves; a guest asks the host to.</summary>
         public void SaveGame() => Post(DoSaveGame);
 
+        // The launcher's buttons: what /tp, /stuck and /checkpoint do, for players in a headset who can't type.
+        /// <summary>Teleport yourself next to player `id`.</summary>
+        public void GoTo(int id) => Post(() => ButtonTeleport(MyId, id));
+        /// <summary>Host: teleport player `id` next to you.</summary>
+        public void Bring(int id) => Post(() => ButtonTeleport(id, MyId));
+        /// <summary>Host: teleport everyone next to you.</summary>
+        public void BringAll() => Post(() =>
+        {
+            if (!Active || !IsHost) return;
+            foreach (var id in players.Keys.Where(k => k != MyId).ToList()) ButtonTeleport(id, MyId);
+        });
+        /// <summary>A guest: reload into the host's world, next to them.</summary>
+        public void Stuck() => Post(() => { if (Active) RunCommand("/stuck"); });
+        /// <summary>Host: everyone back to the last checkpoint.</summary>
+        public void Checkpoint() => Post(() => { if (Active && IsHost) DoCheckpoint(myName.Replace('_', ' ')); });
+
+        void ButtonTeleport(int whoId, int toId)
+        {
+            if (!Active || whoId == toId) return;
+            players.TryGetValue(whoId, out var who);
+            players.TryGetValue(toId, out var to);
+            if (who == null || to == null) return;
+            if (IsHost) Teleport(Me, who, to, who.Name, to.Name);
+            else if (whoId == MyId) server?.Send(Msg.Chat, "/tp " + to.Name.ToLowerInvariant());   // the host decides
+        }
+
         // ------------------------------------------------------------------ session start/stop
 
         void DoHost(string name, int port, string pw, string code)
@@ -1296,8 +1322,12 @@ namespace AlyxMP
                 Reply(asking, "Use /tp <player> to <player>, or /tp <player> to go to them.");
                 return;
             }
-            var who = FindPlayer(asking, whoName);
-            var to = FindPlayer(asking, toName);
+            Teleport(asking, FindPlayer(asking, whoName), FindPlayer(asking, toName), whoName, toName);
+        }
+
+        /// <summary>The host moves `who` next to `to`, if `asking` may (also the launcher's buttons).</summary>
+        void Teleport(Player asking, Player who, Player to, string whoName, string toName)
+        {
             // guests can only move themselves; moving others is the host's
             if (!asking.IsLocal && who != null && who != asking)
             {
