@@ -96,6 +96,7 @@ namespace AlyxMP
             { Msg.SyncRequest, new double[] { 0.1, 2 } }, { Msg.Arrived, new double[] { 1, 4 } },
             { Msg.Pong, new double[] { 4, 8 } }, { Msg.SaveRequest, new double[] { 0.1, 1 } },
         };
+        static readonly double[] LanWorldLimit = { 360, 1000 };
         // how far from where a guest stands what it reports may happen (world message kind -> units)
         static readonly Dictionary<string, double> WorldRange = new Dictionary<string, double>
         {
@@ -449,6 +450,9 @@ namespace AlyxMP
         bool Allowed(Player p, Msg type)
         {
             if (!Limits.TryGetValue(type, out var lim)) return true;
+            // a LAN-mode host takes LAN-mode guests' faster object updates (world.lua SEND_RATE: 30 a second
+            // for each moving object, against 15); the network can carry it
+            if (type == Msg.World && Prefs != null && Prefs.LanMode) lim = LanWorldLimit;
             if (!p.Limits.TryGetValue(type, out var b)) p.Limits[type] = b = new Bucket(lim[0], lim[1]);
             if (b.Take()) return true;
             var now = DateTime.UtcNow;

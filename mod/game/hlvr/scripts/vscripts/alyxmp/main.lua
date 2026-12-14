@@ -1303,6 +1303,25 @@ local function currentWeapon(now)
     return weaponFromName(vm:GetModelName())
 end
 
+-- VR: the gun in either hand (GetHandAttachment: the attached weapon or tool), and where its barrel points.
+-- The pistol, shotgun and SMG models all have a "muzzle" attachment (checked in the game's model files).
+local function vrGunAim(p)
+    local hmd = p.GetHMDAvatar and p:GetHMDAvatar()
+    if not hmd then return nil end
+    for i = 0, 1 do
+        local ok, gun = pcall(function() local h = hmd:GetVRHand(i); return h and h:GetHandAttachment() end)
+        if ok and gun and IsValidEntity(gun) and weaponFromName(gun:GetClassname()) ~= 0 then
+            local ok2, at, dir = pcall(function()
+                local idx = gun:ScriptLookupAttachment("muzzle")
+                if idx and idx > 0 then return gun:GetAttachmentOrigin(idx), gun:GetAttachmentForward(idx) end
+            end)
+            if ok2 and at and dir and dir:Length() > 0.5 then return at, dir:Normalized() end
+            return gun:GetCenter(), gun:GetForwardVector()
+        end
+    end
+    return nil
+end
+
 local function localShot()
     local now = Time()
     if now - A.lastShotEmit < 0.04 then return end
@@ -1314,13 +1333,21 @@ local function localShot()
     if w == 0 then w = 1 end
     A.Emit("f", w)
     -- where the bullet went, so the others can draw the tracer and the impact
+    -- (NoVR aims with the view; VR with the gun's barrel)
     local p = Entities:GetLocalPlayer()
-    if p and A.World and not IS_VR then
-        local eye = p:EyePosition()
-        local dir = eyeForward(p:EyeAngles())
-        local tr = { startpos = eye, endpos = eye + dir * 4000, ignore = p, mask = MASK_PLAYERSOLID }
-        TraceLine(tr)
-        A.World.LocalShot(w, tr.hit and tr.pos or tr.endpos, tr.hit, tr.normal or (dir * -1))
+    if p and A.World then
+        local eye, dir
+        if IS_VR then
+            eye, dir = vrGunAim(p)
+            if eye then eye = eye + dir * 4 end   -- (clear of the gun itself)
+        else
+            eye, dir = p:EyePosition(), eyeForward(p:EyeAngles())
+        end
+        if eye then
+            local tr = { startpos = eye, endpos = eye + dir * 4000, ignore = p, mask = MASK_PLAYERSOLID }
+            TraceLine(tr)
+            A.World.LocalShot(w, tr.hit and tr.pos or tr.endpos, tr.hit, tr.normal or (dir * -1))
+        end
     end
 end
 
@@ -1821,6 +1848,7 @@ end)
 
 listen("weapon_switch", function(info)
     A.vrWeapon = weaponFromName(info.item)
+    if A.World and A.World.LogGun then A.World.LogGun("switch") end
 end)
 
 listen("player_shoot_weapon", function() localShot() end)

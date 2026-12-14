@@ -110,6 +110,28 @@ Notes:
 - The full list has about 140 events; extract the file (below) to see all of them.
 - Other event files: `core/pak01_dir.vpk:resource/core.gameevents` (engine events).
 
+## Upgrades and resources (from `hlvr/bin/win64/server.dll` strings, December 2026)
+Console commands, with their help text:
+- `hlvr_setresources <pistol ammo> <rapid fire ammo> <shotgun ammo> <crafting currency>` (sets ammo and resin);
+  `hlvr_addresources` (same, adds).
+- `hlvr_energygun_grant_upgrade X`: 0 Laser Sight, 1 Reflex Sight, 2 Bullet Hopper, 3 Burst Fire.
+- `hlvr_shotgun_grant_upgrade X`: 0 AutoLoader, 1 Grenade Launcher, 2 Laser Sight, 3 Quick Fire.
+- `hlvr_rapidfire_grant_upgrade X`: 4 Reflex Sight, 5 Laser Sight, 6 Extended Magazine (0-3 marked UNUSED).
+- `hlvr_give_flashlight`.
+- **Unknown:** whether these need `sv_cheats 1` (Valve's usual for such commands; if so the mod can't use them
+  without side effects), and how a script reads the current ammo, resin and upgrades (no getter found in the
+  scripting API so far).
+
+Upgrade models are separate from the gun's (`vr_alyxgun_attach_shroud`, `vr_alyxgun_hopper_addon`,
+`vr_alyxgun_stock_addon`, `shotgun_laser_upgrade`, `shotgun_grenade_attach_upgrade`, `ipistol_holosight`,
+`ipistol_laser_sight`...); the server has `upgrade_attach`/`upgrade_attachment` names. Whether they're child
+entities of the gun in the hand is unconfirmed: `W.LogGun` logs it. Game event `player_upgraded_weapon`:
+`weapon` (string), `num_upgrades` (short), a count, not which. Avatar guns (`GUNS.spawn`, main.lua) already
+support extra part models.
+
+A VR hand's `GetHandAttachment()` is the gun or tool in it. The pistol, shotgun and SMG models
+(`vr_alyxgun`, `vr_shotgun`, `vr_ipistol`) all have a `muzzle` attachment.
+
 ## Verified against outside sources (December 2026)
 
 **Valve's HL:Alyx Scripting API page**

@@ -132,7 +132,7 @@ as attributes: `amp_h` (a hash of class|model) and `amp_x/y/z` (where the entity
 progress · `nh`/`np`/`ne` host enemy health/position/target · `nd` guest damage to an enemy · `sh` shot tracer ·
 `na` host audit of living enemies · `pa` host resting position of moved props · `J <msg>` journal catch-up.
 
-**Ownership.** Whoever's game moves a prop simulates it and streams it at 15 Hz (20 with `-amplan`; markers
+**Ownership.** Whoever's game moves a prop simulates it and streams it at 15 Hz (30 with `-amplan`; markers
 30 Hz); the others call `DisableMotion()` and follow it, shown 120 ms behind (90 with `-amplan`). **fork:** never
 an item the local player holds or pockets (`held()`), and a pocketed item isn't streamed. When two players move the same prop, the lower id wins.
 A guest only claims props that start moving within `CLAIM_RANGE` 200 of them; the host streams the rest.
@@ -157,6 +157,19 @@ the matching input (`Press`/`Open`/`Close`/`Break`) or `FireOutput`.
   sender's last streamed value (`st.lastRemoteV`), its `Position` fired, and `SetReturnToCompletionAmount` set so
   it doesn't spring back, before the completion outputs (which often lock it) run.
 - Which triggers and interactables in the campaign this matters for: `docs/agent/SCRIPTED_MOMENTS.md`.
+- **fork:** `func_physical_button` hooks `OnIn`/`OnOut` too (the campaign wires 69 connections to `OnIn`, 6 to
+  `OnPressed`) and replays each as that output, not `Press`. The `amp_io` mark holds the hook version
+  (`HK.VERSION`): an entity from an older save gets only the outputs added since (`HK.ADDED`).
+
+**fork: frame budget.** The heavy periodic jobs (`ensureRelationships`, `stampNewNpcs`, `scanItems` with
+`checkPendingTriggers`, the 5 s hook pass, `hostSendNpcs`, `hostSendAudit`) go through `heavyDue`: at most one per
+frame, a due one waits for the next frame.
+
+**fork: VR shot tracers.** `localShot` (main.lua) traces from the gun's `muzzle` attachment along its forward
+(the gun is `hand:GetHandAttachment()`; all three gun models have `muzzle`) and sends `sh`, as NoVR always did.
+
+**Lua 5.1 limit:** world.lua's main chunk is at the 200-locals limit. New helpers go in tables (`HK`, `W`),
+not new top-level locals ("main function has more than 200 local variables" at load).
 
 **Item categories:**
 - consumable prefixes (`item_hlvr_clip`, `crafting_currency`, `item_healthvial`, `item_hlvr_grenade`,
@@ -176,7 +189,10 @@ parented to the player, HMD or a hand. `amp_held` is set from `item_pickup`/`ite
 class (`HELD_FIND` 72, `POCKET_FIND` 140).
 
 **fork: debug log.** `-ampdebug` (or `amp_cfg debug 1`) prints `[AMPDBG]` lines: every world message out and in
-(with what it resolved to), every VR item event's fields, held marks, held-back triggers, quest copies.
+(with what it resolved to), every VR item event's fields, held marks, held-back triggers, quest copies. Also
+logged only (nothing synced): health stations (`item_healthcharger` outputs with the vials next to it, and the
+`player_using_healthstation`/`health_station_open` events), and the gun in hand with its child entities on
+`weapon_switch` and `player_upgraded_weapon` (`W.LogGun`).
 
 ## Session behaviors (Session.cs)
 - **Join:** the guest connects, the host sends a Challenge, the guest answers with Hello and its proof, and the
@@ -195,15 +211,16 @@ class (`HELD_FIND` 72, `POCKET_FIND` 140).
 - **Chat commands:** `/tp <p>`, `/tp <p> to <q>` (host only, except a guest moving themselves), `/stuck` (guest:
   resync), `/checkpoint` (host: `load autosave` for everyone). **fork:** the launcher's buttons call the same code;
   a guest's "Go to them" is sent to the host as `/tp <name>`.
-- **fork: LAN discovery:** see `Lan.cs` above. Guest join message rate limits (`Session.Limits`: World 120/s,
-  State 40/s) cap how far `-amplan` can raise send rates.
+- **fork: LAN discovery:** see `Lan.cs` above. Guest message rate limits (`Session.Limits`: World 120/s,
+  State 40/s) cap how far `-amplan` can raise send rates. **fork:** a host with LAN mode ticked takes World
+  360/s (`Session.LanWorldLimit`), for LAN-mode guests' 30 Hz object updates.
 - **VR guest of a NoVR host:** a NoVR save has no VR hands, so the guest gets `map <name>` plus the host's journal
   (SyncMap) instead of the save.
 
 ## Tuning constants that matter
 main.lua: `INTERP_MIN` 0.1 (LAN 0.05), `INTERP_MAX` 0.35 (LAN 0.2), `INTERP_BASE` 0.06 (LAN 0.04), `EXTRAP` 0.25,
 `TELEPORT_DIST` 260, `SEND_INTERVAL` 0.05 (LAN 1/30), `HEARTBEAT` 0.5. LAN = launch option `-amplan`.
-world.lua: `SEND_RATE` 1/15 (LAN 1/20), `PROP_INTERP` 0.12 (LAN 0.09), `CLAIM_RANGE` 200, `NPC_POS_STEP` 24,
+world.lua: `SEND_RATE` 1/15 (LAN 1/30), `PROP_INTERP` 0.12 (LAN 0.09), `CLAIM_RANGE` 200, `NPC_POS_STEP` 24,
 `AUDIT_EVERY` 4, `ITEM_RADIUS` 220, `IO_RANGE_DEFAULT` 220, `IO_ECHO` 1.5, `IO_DUPLICATE` 3.
 Session timers: tick 1 s, world flush 15 ms.
 

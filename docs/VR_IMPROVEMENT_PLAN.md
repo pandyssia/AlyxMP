@@ -468,7 +468,12 @@ VR yet**:
 | Phase 0 (Lua part) | A debug log: launch option `-ampdebug` (plus `-condebug` to write it to a file) | |
 | Phase 2 (part) | A shared item the game says you grabbed or glove-caught is tracked from then on. When it goes (backpack, used, thrown grenade exploding far away), the others lose their copy, wherever you were | That the item disappears from the world when it goes into the backpack |
 | Phase 2 (part) | Quest items in VR (battery, keycard, health station vial...): taking one sends it once, and each other player gets their own copy put in front of them. Not when they're holding theirs, it's fitted into something, or on a catch-up after loading | That moving the copy in front of the player is what you want for batteries and vials |
-| Phase 8 (Lua part) | LAN mode, launch option `-amplan`: the other player is shown 50 ms behind instead of 100+, players are sent at 30 Hz instead of 20, objects at 20 Hz instead of 15 | How it feels. Objects stay at 20 Hz until the launcher's per-guest limit (`Session.Limits`, 120 world messages a second) is raised |
+| Phase 8 | LAN mode, launch option `-amplan`: the other player is shown 50 ms behind instead of 100+, players are sent at 30 Hz instead of 20, objects at 30 Hz instead of 15. A host in LAN mode takes 360 world messages a second from each guest (against 120) | How it feels. Both players need LAN mode ticked |
+| (new, map data) | Push buttons (`func_physical_button`) sync: the campaign wires them through `OnIn` (69 connections, 6 on `OnPressed`, which was the only one hooked). Each output is replayed as itself. Buttons hooked by a save from an older version get the new outputs once | That the buttons fire `OnIn` in VR as the map data says |
+| 13.x (part) | VR shot tracers: shots are traced from the gun's `muzzle` attachment along the barrel and sent like NoVR's | That `GetHandAttachment`/`GetAttachmentForward` give the gun and its barrel direction |
+| 15.1 (part) | The heavy periodic scans run at most one per frame instead of landing together | Frame times (not measured) |
+| H5 (logging) | Health stations, their vials and the station events are written to the debug log on both PCs. Nothing about stations is synced yet | One session's log, guest using a station |
+| (logging) | The gun in hand and its child entities are logged on weapon switch and upgrade, to learn how upgrades sit on a gun before showing them on avatars | One session's log |
 
 Done in the launcher (builds; not yet used in a session):
 
@@ -483,7 +488,12 @@ Still to do:
 - Phase 0: the launcher's `/why` command, the latency round trip, and the per-frame cost (phase 15.1).
 - Phase 2: driving pickups for items that never pass through a hand (backpack events), and checking the
   quest-copy behavior in play.
-- Phase 8: raising `Session.Limits` so objects can stream at 30 Hz in LAN mode.
+- Gun upgrades on avatars: send which upgrades a player's gun has and add the matching parts to their avatar's
+  gun (`GUNS.spawn` already adds child models). Needs the gun log first. See VR_FACTS.md "Upgrades and
+  resources".
+- Keeping each player's own ammo, resin and upgrades when a guest loads the host's save (phase 5): the game
+  has console commands to set them (VR_FACTS.md), but reading them and whether the commands need `sv_cheats`
+  are unknown.
 
 ## 4. Order of work
 

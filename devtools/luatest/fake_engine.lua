@@ -275,6 +275,14 @@ function E:SetRenderAlpha(a) self._alpha = a end
 function E:SetAbsScale(s) self._scale = s end
 function E:ScriptLookupAttachment(n) gap("ScriptLookupAttachment") return 1 end
 function E:GetAttachmentOrigin(i) gap("GetAttachmentOrigin") return self:GetOrigin() end
+function E:GetAttachmentForward(i) gap("GetAttachmentForward") return self:GetForwardVector() end
+-- a VR hand's attached weapon or tool (tests set hand._attached)
+function E:GetHandAttachment() return self._attached end
+function E:GetChildren()
+    local out = {}
+    for c in pairs(self._children or {}) do out[#out + 1] = c end
+    return out
+end
 function E:SetBodygroup() end
 function E:SetSkin() end
 function E:SetRenderColor() end

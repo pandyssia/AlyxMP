@@ -608,6 +608,107 @@ def test_enemy_death_is_relayed_to_the_other_game():
     assert s.guest.e("z")["_health"] <= 0 or not s.guest.valid(s.guest.e("z"))
 
 
+def test_physical_button_oni_is_synced_and_replayed_as_oni():
+    # the campaign's push buttons (func_physical_button) are wired through OnIn: 69 connections, 6 on OnPressed
+    sc = Scenario().add("func_physical_button", key="btn", name="lab_button", origin=(40, 0, 0))
+    s = Session(sc)
+    s.guest.record_output(s.guest.e("btn"), "OnIn")
+    s.guest.record_output(s.guest.e("btn"), "OnPressed")
+    s.host.fire_output(s.host.e("btn"), "OnIn")
+    run_until(s, lambda: s.guest.outputs_fired(s.guest.e("btn"), "OnIn"))
+    assert [o for o, _ in s.guest.outputs_fired(s.guest.e("btn"))] == ["OnIn"]   # not Press: no OnPressed too
+    assert s.errors() == {}
+
+
+def test_button_hooked_by_an_older_save_gets_the_new_outputs_once():
+    # a save made with the old mod carries its hooks (OnPressed) and amp_io = 1: only OnIn/OnOut are added
+    sc = Scenario().add("func_physical_button", key="btn", name="old_button", origin=(40, 0, 0))
+    s = Session(sc)
+    btn = s.host.e("btn")
+    hooks = lambda e, o: len(e["_outputs"][o]) if e["_outputs"][o] else 0
+    # fresh: one hook on each
+    assert [hooks(btn, o) for o in ("OnPressed", "OnIn", "OnOut")] == [1, 1, 1]
+    # what an old save looks like: only OnPressed hooked, marked 1
+    late = s.host.spawn("func_physical_button", name="old_save_button", origin=(30, 0, 0))
+    s.host.lua.eval("""function(e)
+        e:Attribute_SetIntValue("amp_io", 1)
+        e:RedirectOutput("OnPressed", "AMP_IO_OnPressed", e)
+    end""")(late)
+    s.run(7.0)
+    assert [hooks(late, o) for o in ("OnPressed", "OnIn", "OnOut")] == [1, 1, 1]
+    s.run(7.0)
+    assert [hooks(late, o) for o in ("OnPressed", "OnIn", "OnOut")] == [1, 1, 1]   # not stacked later
+    assert s.errors() == {}
+
+
+def test_vr_shot_sends_where_the_guns_barrel_points():
+    s = world_session()
+    s.host.F.floor = None
+    gun = s.host.spawn("hlvr_weapon_energygun", name="", origin=(10, 5, 50))
+    s.host.hand(1)["_attached"] = gun
+    s.host.fire_event("player_shoot")
+    s.run(0.2)
+    shots = s.sent(src=1, kind="sh")
+    assert len(shots) == 1
+    x, y, z = (float(v) for v in shots[0].payload.split()[2:5])
+    # the gun faces +x (angles 0 0 0): the shot ends 4000 units ahead of the barrel, not along the view
+    assert x > 3900 and abs(y - 5) < 1 and abs(z - 50) < 1
+    assert s.errors() == {}
+
+
+def test_vr_shot_without_a_gun_in_hand_sends_no_tracer():
+    s = world_session()
+    s.host.fire_event("player_shoot")
+    s.run(0.2)
+    assert s.sent(src=1, kind="sh") == []
+    assert s.errors() == {}
+
+
+def test_health_station_is_logged_and_unsynced():
+    sc = Scenario().add("item_healthcharger", key="hs", name="station", origin=(60, 0, 0))
+    sc.add("item_hlvr_health_station_vial", key="vial", name="", origin=(60, 0, 10))
+    s = Session(sc, cmdline=["-ampdebug"])
+    s.host.fire_output(s.host.e("hs"), "OnHealingPlayerStart")
+    s.host.fire_event("player_using_healthstation", userid=1)
+    s.run(0.3)
+    s.host.drain()
+    lines = [l for l in s.host.lines if l.startswith("[AMPDBG]") and "station" in l]
+    assert any("OnHealingPlayerStart" in l and "vials here" in l for l in lines)
+    assert any("player_using_healthstation" in l for l in lines)
+    assert s.sent(src=1, kind="io") == []
+    assert s.errors() == {}
+
+
+def test_gun_and_its_children_are_logged_on_switch_and_upgrade():
+    s = Session(Scenario(), cmdline=["-ampdebug"])
+    gun = s.host.spawn("hlvr_weapon_energygun", name="", origin=(10, 5, 50), model="models/weapons/vr_alyxgun/vr_alyxgun.vmdl")
+    part = s.host.spawn("prop_dynamic", name="", origin=(10, 5, 50), model="models/weapons/vr_alyxgun/vr_alyxgun_attach_shroud.vmdl")
+    s.host.parent(part, gun)
+    s.host.hand(1)["_attached"] = gun
+    s.host.fire_event("weapon_switch", item="hlvr_weapon_energygun")
+    s.host.fire_event("player_upgraded_weapon", weapon="hlvr_weapon_energygun", num_upgrades=1)
+    s.run(0.1)
+    s.host.drain()
+    logged = [l for l in s.host.lines if l.startswith("[AMPDBG]") and "gun (" in l]
+    assert len(logged) == 2 and all("attach_shroud" in l for l in logged)
+    assert s.errors() == {}
+
+
+def test_heavy_jobs_run_in_different_frames():
+    s = world_session()
+    W = s.host.lua.eval("AMP.World")
+    keys = ["nextStamp", "nextNpcStamp", "nextItems", "nextHook", "nextNpcSend", "nextAudit"]
+    s.run(0.1)
+    for k in keys:
+        W[k] = 0                       # all due at once
+    s.host.advance(0.011)
+    after = [W[k] for k in keys]
+    assert sum(1 for v in after if v and v > 0) == 1
+    s.run(0.2)
+    assert all(W[k] > 0 for k in keys)
+    assert s.errors() == {}
+
+
 def test_host_only_audit_kinds_from_a_guest_are_ignored():
     s = world_session()
     s.inject(1, 2, "pa nothing 1 2 3 0 0 0")       # a guest cannot send host-only kinds: ignored, no error

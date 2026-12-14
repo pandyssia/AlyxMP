@@ -61,6 +61,16 @@ Write down roughly when it happened (the chapter, or "just after the elevator"),
 - [ ] Anyone trapped anywhere: where, and who went first? If it happens, use **Go to them** to get through, and
   note the spot.
 
+**Buttons**
+- [ ] One player presses a push button (the kind you push in by hand, like the one at Russell's lab). Does
+  what it opens open for the other player too?
+
+**Gunfire**
+- [ ] Do you see the other player's shots (tracers) coming from their gun, going where they aimed?
+
+**Gun upgrades** (just do this once, for the log)
+- [ ] With **Debug log** on, switch weapons a few times, and note when someone upgrades a gun.
+
 **Feel (with `-amplan`)**
 - [ ] Does the other player's movement look smooth, or jittery?
 - [ ] Do thrown objects look smooth?

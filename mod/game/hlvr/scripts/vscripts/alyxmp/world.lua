@@ -59,9 +59,10 @@ local QUEST_MODELS = { ["models/props/misc/keycard_001.vmdl"] = true, ["models/p
 
 local SCAN_RADIUS = 1400
 local LAN = GlobalSys and GlobalSys:CommandLineCheck("-amplan") or false   -- (see main.lua)
--- moving objects. (Not 30 on LAN: the host's launcher lets a guest send 120 world messages a second, and a
--- guest knocking over a stack of boxes streams every one of them; raise Session.Limits first.)
-local SEND_RATE = LAN and 1 / 20 or 1 / 15
+-- moving objects. (On LAN, 30: a guest knocking over a stack of boxes streams every one of them, so the
+-- host's launcher takes 360 world messages a second from a guest when it's in LAN mode too, against 120;
+-- Session.LanWorldLimit. Both players should tick LAN mode.)
+local SEND_RATE = LAN and 1 / 30 or 1 / 15
 local MARKER_RATE = 1 / 30    -- markers, so strokes come out the same on the other side
 local REST_TIME = 0.6         -- this long without moving = at rest
 local START_DIST = 6          -- an object has to leave its resting spot by this many units...
@@ -729,7 +730,8 @@ local IO_HOOKS = {
     func_button = { "OnPressed" },
     func_door = { "OnOpen", "OnClose" },
     func_door_rotating = { "OnOpen", "OnClose" },
-    func_physical_button = { "OnPressed" },
+    -- (the campaign wires these through OnIn: 69 connections, against 6 on OnPressed; see IO_INPUTS)
+    func_physical_button = { "OnPressed", "OnIn", "OnOut" },
     func_rot_button = { "OnPressed" },
     hlvr_vault_tractor_beam_console = { "OnConsoleStarted", "OnFirstLeverActivated", "OnSecondLeverActivated", "OnThirdLeverActivated", "OnFourthLeverActivated" },
     hlvr_weapon_crowbar = { "OnPlayerPickup", "OnGlovePulled", "OnCrowbarAcquired" },
@@ -787,8 +789,10 @@ end
 -- replayed as the input that does the same thing, so the button/door actually moves on the other side
 local BUTTON_INPUTS = { OnPressed = "Press" }
 local DOOR_INPUTS = { OnOpen = "Open", OnClose = "Close" }
+-- (func_physical_button isn't here: each of its outputs that fired over there is replayed as that output,
+-- so OnIn's and OnPressed's connections each run once. A Press input might fire both itself.)
 local IO_INPUTS = {
-    func_button = BUTTON_INPUTS, func_physical_button = BUTTON_INPUTS, func_rot_button = BUTTON_INPUTS,
+    func_button = BUTTON_INPUTS, func_rot_button = BUTTON_INPUTS,
     prop_door_rotating = DOOR_INPUTS, func_door = DOOR_INPUTS, func_door_rotating = DOOR_INPUTS,
 }
 for _, c in ipairs(CONSTRAINTS) do IO_INPUTS[c] = { OnBreak = "Break" } end
@@ -899,6 +903,42 @@ local function hookSpawners()
     end
 end
 
+-- The "amp_io" mark is saved with the game along with the connections, so loads don't stack hooks. It holds
+-- the version of IO_HOOKS the entity was hooked with: an entity from a save made with an older version only
+-- gets the outputs added since (HK.ADDED[version] = class -> outputs).
+local HK = {}                 -- (the main chunk is at Lua 5.1's 200 locals: new helpers go in tables)
+HK.VERSION = 2
+HK.ADDED = {
+    [2] = { func_physical_button = { "OnIn", "OnOut" } },
+}
+
+function HK.entity(e, class)
+    if W.hooked[e] then return end
+    local had = e:Attribute_GetIntValue("amp_io", 0)
+    if had >= HK.VERSION then return end
+    W.hooked[e] = true
+    e:Attribute_SetIntValue("amp_io", HK.VERSION)
+    if had == 0 then
+        for _, o in ipairs(IO_HOOKS[class]) do e:RedirectOutput(o, ioCallback(o), e) end
+        return
+    end
+    for v = had + 1, HK.VERSION do
+        for _, o in ipairs((HK.ADDED[v] or {})[class] or {}) do e:RedirectOutput(o, ioCallback(o), e) end
+    end
+end
+
+-- health stations: only watched, for the debug log (why a station works for the host only isn't known yet)
+HK.STATION_OUTPUTS = { "OnHealingPlayerStart", "OnHealingPlayerStop", "OnStationOpenReady", "OnStationOpenNotReady" }
+
+function HK.stations()
+    for _, e in ipairs(Entities:FindAllByClassname("item_healthcharger")) do
+        if e:Attribute_GetIntValue("amp_hs", 0) == 0 then
+            e:Attribute_SetIntValue("amp_hs", 1)
+            for _, o in ipairs(HK.STATION_OUTPUTS) do e:RedirectOutput(o, "AMP_StationOutput_" .. o, e) end
+        end
+    end
+end
+
 -- hook one class at a time, round after round, instead of all of them at once every few seconds
 local function hookSome()
     if not W.hookClasses then
@@ -912,13 +952,7 @@ local function hookSome()
     W.nextHookClass = now + HOOK_ROUND / #list
     W.hookCursor = W.hookCursor % #list + 1
     local class = list[W.hookCursor]
-    for _, e in ipairs(Entities:FindAllByClassname(class)) do
-        if not W.hooked[e] and e:Attribute_GetIntValue("amp_io", 0) == 0 then
-            W.hooked[e] = true
-            e:Attribute_SetIntValue("amp_io", 1)
-            for _, o in ipairs(IO_HOOKS[class]) do e:RedirectOutput(o, ioCallback(o), e) end
-        end
-    end
+    for _, e in ipairs(Entities:FindAllByClassname(class)) do HK.entity(e, class) end
 end
 
 -- story triggers: at load, and again every few seconds for the ones templates and scripts spawn later
@@ -936,15 +970,9 @@ end
 local function hookAll()
     hookSpawners()
     hookTriggers()
-    for class, outputs in pairs(IO_HOOKS) do
-        for _, e in ipairs(Entities:FindAllByClassname(class)) do
-            -- the flag is saved with the game along with the connections, so loads don't stack hooks
-            if not W.hooked[e] and e:Attribute_GetIntValue("amp_io", 0) == 0 then
-                W.hooked[e] = true
-                e:Attribute_SetIntValue("amp_io", 1)
-                for _, o in ipairs(outputs) do e:RedirectOutput(o, ioCallback(o), e) end
-            end
-        end
+    HK.stations()
+    for class in pairs(IO_HOOKS) do
+        for _, e in ipairs(Entities:FindAllByClassname(class)) do HK.entity(e, class) end
     end
     -- a VR hand grabbing / letting go of a wheel or lever (games saved by 0.4 lack these, hence the own flag)
     for _, e in ipairs(Entities:FindAllByClassname("prop_animinteractable")) do
@@ -1939,21 +1967,26 @@ local function replayWaiting(now)
     end
 end
 
+-- The heavy periodic jobs (each goes through whole entity lists) all start at load and have periods that
+-- are multiples of each other, so they'd keep landing in the same frame: a VR frame has ~11 ms. At most
+-- one of them runs per frame; one that's due while another ran waits for the next frame.
+local function heavyDue(now, key, period)
+    if W.heavyRan or now < (W[key] or 0) then return false end
+    W[key] = now + period
+    W.heavyRan = true
+    return true
+end
+
 function W.Tick(now, p)
     if not active() or not p then return end
+    W.heavyRan = false
     walk(p)
     if #W.journalWait > 0 and now >= (W.nextJournalTry or 0) then
         W.nextJournalTry = now + 0.5
         replayWaiting(now)
     end
-    if now >= W.nextStamp then
-        W.nextStamp = now + STAMP_SCAN
-        ensureRelationships()
-    end
-    if now >= W.nextNpcStamp then
-        W.nextNpcStamp = now + NPC_STAMP_SCAN
-        stampNewNpcs()
-    end
+    if heavyDue(now, "nextStamp", STAMP_SCAN) then ensureRelationships() end
+    if heavyDue(now, "nextNpcStamp", NPC_STAMP_SCAN) then stampNewNpcs() end
     if now >= W.nextScan then
         W.nextScan = now + PROP_CHECK
         scanProps(now, p)
@@ -1963,26 +1996,20 @@ function W.Tick(now, p)
     sendAnims(now)
     renderAnims(now)
     runUses(now)
-    if now >= W.nextItems then
-        W.nextItems = now + 0.25
+    if heavyDue(now, "nextItems", 0.25) then
         scanItems(now, p)
         checkPendingTriggers(p)
     end
-    hookSome()
-    if now >= W.nextHook then
-        W.nextHook = now + 5
+    if heavyDue(now, "nextHook", 5) then
         hookSpawners()
         hookTriggers()
+        HK.stations()
+    else
+        hookSome()   -- (one class a frame: light)
     end
     if isHost() then
-        if now >= W.nextNpcSend then
-            W.nextNpcSend = now + 0.25
-            hostSendNpcs(now)
-        end
-        if now >= W.nextAudit then
-            W.nextAudit = now + AUDIT_EVERY
-            hostSendAudit()
-        end
+        if heavyDue(now, "nextNpcSend", 0.25) then hostSendNpcs(now) end
+        if heavyDue(now, "nextAudit", AUDIT_EVERY) then hostSendAudit() end
     elseif now >= W.nextNpcCheck then
         W.nextNpcCheck = now + 0.1
         clientCheckDamage(p)
@@ -2220,14 +2247,57 @@ local function onVrItemEvent(event, info)
             or nearestItem(info.item, info.item_name, FROM_HAND_OR_FREE, POCKET_FIND), HELD_POCKET)
     elseif event == "player_removed_item_from_itemholder" then
         markHeld(nearestItem(info.item, nil, FROM_POCKET, POCKET_FIND), HELD_HAND)
+    elseif event == "player_upgraded_weapon" then
+        W.LogGun("upgraded")
     end
 end
 W.OnVrItemEvent = onVrItemEvent
 
+-- health stations: only logged (debug log), to find out why a station works for the host only
+function W.OnStationOutput(output, self, args)
+    if A.World ~= W or not debugging() or not self or not IsValidEntity(self) then return end
+    local act = args and args.activator
+    local vials = {}
+    for _, v in ipairs(Entities:FindAllByClassname("item_hlvr_health_station_vial")) do
+        if (v:GetCenter() - self:GetCenter()):Length() < 64 then table.insert(vials, string.format("%s'%s' mark %d parent %s", refOf(v), v:GetName(),
+            v:Attribute_GetIntValue(HELD_ATTR, 0), v:GetMoveParent() and v:GetMoveParent():GetClassname() or "-")) end
+    end
+    dbg("station %s '%s' %s by %s; vials here: %s", refOf(self), self:GetName(), output,
+        act and IsValidEntity(act) and act:GetClassname() or "-", #vials > 0 and table.concat(vials, ", ") or "none")
+end
+-- weapon upgrades: only logged (debug log), to learn how they sit on a gun in VR before showing them on
+-- avatars. The upgrade models are separate (vr_alyxgun_attach_shroud, shotgun_laser_upgrade...); whether
+-- they're child entities of the gun in the hand is what this shows.
+function W.LogGun(why)
+    if A.World ~= W or not debugging() then return end
+    local p = Entities:GetLocalPlayer()
+    local _, hands = vrHands(p)
+    for i, hand in ipairs(hands) do
+        local ok, gun = pcall(function() return hand:GetHandAttachment() end)
+        if ok and gun and IsValidEntity(gun) then
+            local kids = {}
+            local ok2, children = pcall(function() return gun:GetChildren() end)
+            for _, c in ipairs(ok2 and children or {}) do
+                if IsValidEntity(c) then table.insert(kids, c:GetClassname() .. " " .. (c:GetModelName() or "")) end
+            end
+            dbg("gun (%s) hand %d: %s %s; children: %s", why, i, gun:GetClassname(), gun:GetModelName() or "",
+                #kids > 0 and table.concat(kids, ", ") or "none")
+        end
+    end
+end
+
+for _, o in ipairs(HK.STATION_OUTPUTS) do
+    _G["AMP_StationOutput_" .. o] = function(self, args)
+        if AMP and AMP.World and AMP.World.OnStationOutput then AMP.World.OnStationOutput(o, self, args) end
+    end
+end
+
 -- game event listeners are global to the game and survive a reload of this file: main.lua stops the ones
 -- in A.listeners before including us again, so register ours there
+-- (the station events are only logged: onVrItemEvent prints every event's fields when debugging)
 for _, event in ipairs({ "item_pickup", "item_released", "grabbity_glove_catch", "player_stored_item_in_itemholder",
-    "player_removed_item_from_itemholder" }) do
+    "player_removed_item_from_itemholder", "player_using_healthstation", "health_station_open",
+    "player_upgraded_weapon" }) do
     local id = ListenToGameEvent(event, function(info)
         if AMP and AMP.World and AMP.World.OnVrItemEvent then
             local ok, err = pcall(AMP.World.OnVrItemEvent, event, info)
