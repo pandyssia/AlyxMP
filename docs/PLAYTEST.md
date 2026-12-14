@@ -35,8 +35,8 @@ Then play normally, watching for the moments below.
 Write down roughly when it happened (the chapter, or "just after the elevator"), and who it happened to.
 
 **Wrist pockets and pickups**
-- [ ] Put a health pen or grenade in a wrist pocket, then have the other player pick up their copy of the same
-  item. Does yours stay in your pocket?
+- [ ] Put a health pen or grenade in a wrist pocket. Does the other player's copy disappear? (It should: a
+  pocketed item counts as taken.) Does yours stay in your pocket?
 - [ ] Do the wrist pockets still work after a few levels, after a death, and after a resync?
 - [ ] Pull an ammo clip or resin with the gravity gloves and put it in the backpack. Does it disappear for the
   other player too?
@@ -59,7 +59,12 @@ Write down roughly when it happened (the chapter, or "just after the elevator"),
   - **A crank-driven roller door** (chapters 2-3): one player cranks it open and goes in. The door should be
     open for the other player too, without them cranking.
 - [ ] Anyone trapped anywhere: where, and who went first? If it happens, use **Go to them** to get through, and
-  note the spot.
+  note the spot. After **Go to them**, does the story carry on (a scene plays, the next door opens)?
+- [ ] An ambush (enemies that appear when you walk into a room): do both players get the enemies, even if one of
+  you is still behind?
+- [ ] An elevator or lift: when one player rides it, does the other stay where they are (not dragged along)?
+- [ ] Putting a reviver heart (the glowing heart from a dead zombie) into its socket: does anything odd happen to
+  the other player, like being pulled to the wall?
 
 **Buttons**
 - [ ] One player presses a push button (the kind you push in by hand, like the one at Russell's lab). Does

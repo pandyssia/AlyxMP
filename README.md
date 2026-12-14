@@ -25,8 +25,13 @@ without a headset through HLA NoVR; this fork drops that option and fixes what g
   map data: 36 such door-closing spots across the campaign, Russell's lab and the glove room among them.
 - **Cranks and levers finished by another player stay finished.** A crank-driven roller door no longer drops
   shut and locks the other player out.
-- **Pickups sync more reliably.** Items pulled with the gravity gloves and grenades you throw are now removed
-  for everyone, which cuts down on duplicates.
+- **Lifts, reviver sockets and teleports only affect the player who's there.** In the original, one player riding
+  a lift or putting a reviver heart in its socket could drag the other player onto the lift or weld them to the
+  wall, wherever they were.
+- **Ambushes happen in both games together**, and **Go to them** lets the story carry on: the scripted moments you
+  skipped by teleporting play out.
+- **Pickups sync more reliably.** Items pulled with the gravity gloves, grenades you throw and items you put in a
+  wrist pocket are now removed for everyone, which cuts down on duplicates.
 - **Quest items in VR.** When one player picks up a battery, keycard or health station vial, everyone else gets
   their own copy in front of them.
 - Story triggers the level creates later on now sync too.
@@ -35,7 +40,8 @@ without a headset through HLA NoVR; this fork drops that option and fixes what g
 - **Games on your network:** hosts show up in the launcher automatically. Double-click to join, no address to
   type.
 - **LAN mode**, switched on automatically when everyone's ping is LAN-like: other players are shown closer to
-  live, with more frequent updates.
+  live, with more frequent updates. The host decides, and guests follow.
+- Knocking over a pile of boxes can no longer crowd out pickups and triggers, or disconnect a guest.
 - **Buttons instead of console commands**, since you can't type in a headset: **Go to them**, **Bring here**,
   **I'm stuck**, **Save now**, **Bring everyone here**, **Restart checkpoint**.
 

@@ -16,6 +16,11 @@ github.com/Requiem-Software/AlyxMP (GPL-3.0, upstream author "Hiorac") v0.6.2, c
   model, session behaviors, tuning constants.
 - `docs/agent/VR_FACTS.md`: what breaks in VR (NoVR-only code paths), confirmed bugs, HL:Alyx VR game events
   with their fields, how to read game files.
+- `docs/agent/GAME_REFERENCE.md`: the HL:Alyx scripting API (functions and class methods from Valve's wiki), the
+  full game event list with fields (from the game's files), console commands, VR specifics and engine quirks, each
+  tagged with its source. Look things up here before guessing an API.
+- `docs/agent/REVIEW_2026-12.md`: a full code and feature review (22 bugs by severity); its header says which are
+  fixed. The open ones are the next work after the user's first session.
 - `docs/VR_IMPROVEMENT_PLAN.md`: the user's agreed plan (findings C1-C4, H1-H6, M1-M6, L1-L3; phases 0-16;
   the four-stage work order). Work in that order unless the user says otherwise.
 
@@ -59,7 +64,9 @@ github.com/Requiem-Software/AlyxMP (GPL-3.0, upstream author "Hiorac") v0.6.2, c
 - Check entity classes, outputs and event fields against the game's files (`devtools/vpkgrep.py`) rather than
   guessing. For what a map's doors, buttons and triggers are wired to, `devtools/ents.py` dumps a map's entities
   and outputs (see VR_FACTS.md "Map entities"); `docs/agent/SCRIPTED_MOMENTS.md` lists every trigger that closes
-  something behind a player and every interactable that locks itself once done.
+  something behind a player and every interactable that locks itself once done. `alyxmp/trigger_rules.lua` (the
+  ambush triggers that fire for everyone at once) is generated: rerun `devtools/gen_trigger_rules.py` after a game
+  update instead of editing it.
 - The user's reports are examples, not the full list: fix the general cause and check the whole campaign
   (the map data) for the same pattern.
 
@@ -108,7 +115,7 @@ id 2, both VR) against a fake HL:Alyx engine, with a launcher-style relay. Run i
 `devtools\luatest\run.ps1` (creates the venv on first use) or
 `devtools\luatest\.venv\Scripts\python -I devtools\luatest\run_tests.py`. Known bugs from
 `docs/VR_IMPROVEMENT_PLAN.md` are written as `xfail` tests; when a fix makes one XPASS, remove its marker.
-C1, C2, C3 and H4 are fixed (see "Fix status" in the plan); none have known-bug markers left. 54 tests pass.
+C1, C2, C3 and H4 are fixed (see "Fix status" in the plan); none have known-bug markers left. 66 tests pass.
 world.lua's main chunk is at Lua 5.1's 200-locals limit: put new helpers in a table (`HK`, `W`), not new
 top-level locals.
 `Scenario.add(..., mins="x y z", maxs="x y z")` gives an entity a real volume (triggers); `russell_lab_session`

@@ -134,8 +134,23 @@ local function dbg(fmt, ...)
 end
 W.Debug = dbg
 
+-- Streamed updates (an object's or enemy's position, many a second each) would flood the debug log (written
+-- to disk with -condebug, and forwarded to the launcher line by line) and change the frame times it's there
+-- to diagnose: each object's stream is logged at most once every couple of seconds. One-off events always are.
+W.LOG_STREAMS = { p = true, pr = true, np = true, ai = true, nh = true }
+W.LOG_EVERY = 2
+W.logged = {}
+function W.logStream(dir, kind, ref)
+    if not W.LOG_STREAMS[kind] then return true end
+    local key = dir .. kind .. tostring(ref)
+    local now = Time()
+    if now < (W.logged[key] or 0) then return false end
+    W.logged[key] = now + W.LOG_EVERY
+    return true
+end
+
 local function send(...)
-    if debugging() then
+    if debugging() and W.logStream("out", (...), (select(2, ...))) then
         local parts = { ... }
         for i = 1, #parts do parts[i] = tostring(parts[i]) end
         dbg("out %s", table.concat(parts, " "))
@@ -214,6 +229,9 @@ W.byHash = {}
 W.refCache = {}
 W.props = {}
 W.seen = setmetatable({}, { __mode = "k" })
+W.HELD_QUIET = 10             -- a held item that hasn't moved this long stops streaming (sendOwned)
+W.marked = setmetatable({}, { __mode = "k" })   -- items with a held mark, for HK.sweepMarked
+W.markedAt = setmetatable({}, { __mode = "k" })
 W.items = {}
 W.npcs = setmetatable({}, { __mode = "k" })
 W.npcList = {}
@@ -589,7 +607,9 @@ local function sendOwned(now)
             st.quietUntil = now
         elseif st.owner == myId() and not st.remote and now - (st.lastSend or -100) >= (st.rate or (propTiming())) then
             local still = now - (st.lastMove or 0) > REST_TIME
-            if still and held(e) then
+            -- (held but not moved for a while: let it rest for the others, or a stale mark keeps their copy
+            -- frozen for the rest of the level; picking it up and moving it again claims it again)
+            if still and held(e) and now - (st.lastMove or 0) < W.HELD_QUIET then
                 if now - st.lastSend >= HELD_RESEND then
                     sendPose("p", e)
                     st.lastSend = now
@@ -858,7 +878,11 @@ function AMP_WorldTriggerFired(self, args)
     local now = Time()
     if now < (W.ioQuiet[id] or 0) then return end
     W.ioQuiet[id] = now + 0.25
-    send("tg", ref)
+    W.ownTgAt = now               -- (see onAudit: our ambush may be ahead of the host's)
+    -- p: the player walked in; o: something they carried or threw set it off (a reviver heart in its
+    -- socket). An object's trigger is replayed with no activator: its "!activator" is that object, and
+    -- giving it our player would weld them to the socket.
+    send("tg", ref, isPlayer(args and args.activator, p) and "p" or "o")
 end
 
 local function onLocalOutput(output, self, args)
@@ -870,6 +894,10 @@ local function onLocalOutput(output, self, args)
     local now = Time()
     W.ioSeen[id] = now
     if now < (W.ioQuiet[id] or 0) then return end   -- a replay echoing, a duplicate hook, or a repeat
+    -- trigger_multiple and trigger_look aren't shared: each player's own copy fires when they walk in or look.
+    -- Their outputs attach "!activator" to lifts and sockets, teleport them, or close doors, so firing ours
+    -- because someone else is there would do it to us wherever we are. (Hooked in saves already, so filtered here.)
+    if TRIGGERS[self:GetClassname()] then return end
     if not localCause(self, args, p) then return end
     W.ioQuiet[id] = now + (self:GetClassname() == "trigger_multiple" and TRIGGER_REPEAT or 0.25)
     send("io", ref, output)
@@ -1175,28 +1203,60 @@ local function nearTrigger(t, p)
     return (t:GetCenter() - at):Length() < TG_NEAR
 end
 
-local function fireTrigger(t, ref, p)
+-- act: our player when theirs walked in; nil when an object set it off (see AMP_WorldTriggerFired)
+local function fireTrigger(t, ref, act)
     W.ioQuiet["tg " .. ref] = Time() + IO_ECHO
-    t:FireOutput("OnStartTouch", p, t, nil, 0)
-    t:FireOutput("OnTrigger", p, t, nil, 0)
+    W.tgFiredAt = Time()
+    t:FireOutput("OnStartTouch", act, t, nil, 0)
+    t:FireOutput("OnTrigger", act, t, nil, 0)
     -- a trigger_once that fired remotely mustn't fire again when we walk through it
-    if t:GetClassname() == "trigger_once" then DoEntFireByInstanceHandle(t, "Kill", "", 0.1, nil, nil) end
+    DoEntFireByInstanceHandle(t, "Kill", "", 0.1, nil, nil)
 end
 
-local function onTrigger(ref, from)
+-- Ambush triggers fire here at once: held back, one world would get the enemies and the other not, and
+-- the host's enemy audit would then remove them or resync us (devtools/gen_trigger_rules.py lists the
+-- trigger_once in each map that only spawns or wakes enemies, and closes, locks or teleports nothing).
+HK.AMBUSH_MATCH = 4           -- how close (units) a trigger's origin must be to a listed one
+HK.AMBUSH_SETTLE = 90         -- after we set a trigger off, our enemies aren't the host's ghosts for this long
+HK.AMBUSH_CATCHUP = 30        -- after a held-back trigger fires here, its enemies have this long to show up
+function HK.ambushNow(t)
+    local map = GetMapName()
+    if HK.ambushMap ~= map then
+        HK.ambushMap = map
+        local rules = AMP_TRIGGER_RULES and AMP_TRIGGER_RULES[map]
+        HK.ambush = rules and rules.now or {}
+    end
+    local o = t:GetOrigin()
+    for _, v in ipairs(HK.ambush) do
+        if math.abs(o.x - v[1]) < HK.AMBUSH_MATCH and math.abs(o.y - v[2]) < HK.AMBUSH_MATCH
+            and math.abs(o.z - v[3]) < HK.AMBUSH_MATCH then
+            return true
+        end
+    end
+    return false
+end
+
+local function onTrigger(ref, from, how)
     local t = resolve(ref)
-    if not t or not TRIGGERS[t:GetClassname()] then return end
+    if not t or t:GetClassname() ~= "trigger_once" then return end
     local p = Entities:GetLocalPlayer()
     if not p then return end
-    -- (a catch-up after loading the level: it all happened before we got here, so it happens now)
-    if W.journal or t:GetClassname() ~= "trigger_once" or nearTrigger(t, p) then
+    -- (a catch-up after loading the level: it all happened before we got here, so it happens now - with
+    -- no activator: whatever it does to "!activator" was done to whoever set it off, not to us)
+    if W.journal then
         W.pendingTg[ref] = nil
-        fireTrigger(t, ref, p)
+        fireTrigger(t, ref, nil)
+        return
+    end
+    local act = how ~= "o" and p or nil
+    if HK.ambushNow(t) or nearTrigger(t, p) then
+        W.pendingTg[ref] = nil
+        fireTrigger(t, ref, act)
         return
     end
     if not W.pendingTg[ref] then
         dbg("trigger %s held back until we get there", ref)
-        W.pendingTg[ref] = { t = t, from = from, since = Time() }
+        W.pendingTg[ref] = { t = t, from = from, since = Time(), how = how }
         local pp = A.puppets and A.puppets[from]
         if A.Note and pp and pp.name then
             A.Note((string.gsub(pp.name, "_", " ")) .. " went on ahead - catch up to them")
@@ -1204,16 +1264,39 @@ local function onTrigger(ref, from)
     end
 end
 
--- the held-back triggers: fired once we're there; dropped once they're gone (we walked through ours)
+-- the held-back triggers, oldest first (the order they happened over there)
+function HK.pendingInOrder()
+    local list = {}
+    for ref, pend in pairs(W.pendingTg) do list[#list + 1] = { ref = ref, pend = pend } end
+    table.sort(list, function(a, b) return a.pend.since < b.pend.since end)
+    return list
+end
+
+-- fired once we're there; dropped once they're gone (we walked through ours)
 local function checkPendingTriggers(p)
-    for ref, pend in pairs(W.pendingTg) do
+    for _, it in ipairs(HK.pendingInOrder()) do
+        local ref, pend = it.ref, it.pend
         local t = pend.t
         if not IsValidEntity(t) then
             W.pendingTg[ref] = nil
         elseif nearTrigger(t, p) then
             W.pendingTg[ref] = nil
             dbg("trigger %s: we got there, firing it", ref)
-            fireTrigger(t, ref, p)
+            fireTrigger(t, ref, pend.how ~= "o" and p or nil)
+        end
+    end
+end
+
+-- after a teleport to another player we're past everything they set off on the way: their held-back
+-- triggers fire now, in order, or the story behind them (a scene that opens the next door) never runs
+function W.FirePendingTriggers(why)
+    local p = Entities:GetLocalPlayer()
+    if not p then return end
+    for _, it in ipairs(HK.pendingInOrder()) do
+        W.pendingTg[it.ref] = nil
+        if IsValidEntity(it.pend.t) then
+            dbg("trigger %s: firing it (%s)", it.ref, why)
+            fireTrigger(it.pend.t, it.ref, it.pend.how ~= "o" and p or nil)
         end
     end
 end
@@ -1224,6 +1307,10 @@ local function onOutput(ref, output)
     local class = e:GetClassname()
     local allowed = IO_SET[class]
     if not allowed or not allowed[output] then return end
+    if TRIGGERS[class] then       -- (not shared: see onLocalOutput; an older build may still send them)
+        dbg("not replaying %s %s %s: our own copy fires when we get there", class, ref, output)
+        return
+    end
     -- Another player can open a door for us, never shut one: the level closes doors behind whoever got
     -- through (often with the player's hand nowhere near, so it counts as theirs), and closing ours from
     -- here would shut out a player who isn't through yet. Our own copy of the level closes ours when we get
@@ -1847,6 +1934,9 @@ local function onAudit(entries)
     local paired = false
     for _ in pairs(taken) do paired = true break end
     local trusted = paired or #entries == 0
+    -- (a trigger we walked into may have started an ambush that the host's copy of the level holds back until
+    -- they get there: our enemies aren't ghosts until that's had time to settle - review HIGH-3)
+    if now - (W.ownTgAt or -1000) < HK.AMBUSH_SETTLE then trusted = false end
     local misses = au.misses
     local removed = 0
     for _, list in pairs(mine) do
@@ -1871,7 +1961,12 @@ local function onAudit(entries)
     for _, count in pairs(unpaired) do
         if count >= BEHIND_AUDITS then behind = behind + 1 end
     end
-    if behind >= BEHIND_ENEMIES then
+    -- (nor are we behind while a trigger the host set off waits for us, or just fired here: its enemies
+    -- come when we get there, not by loading the host's world mid-fight)
+    local waiting = next(W.pendingTg) ~= nil or now - (W.tgFiredAt or -1000) < HK.AMBUSH_CATCHUP
+    if behind >= BEHIND_ENEMIES and waiting then
+        dbg("audit: %d of the host's enemies aren't here yet, but a trigger is waiting for us", behind)
+    elseif behind >= BEHIND_ENEMIES then
         au.unpaired = {}
         needResync("enemies")
     end
@@ -1946,6 +2041,7 @@ function W.Start()
     stampAll()
     hookAll()
     refreshNpcList()
+    HK.collectMarked()
     local props = {}
     for class in pairs(PROP_CLASSES) do
         for _, e in ipairs(Entities:FindAllByClassname(class)) do table.insert(props, e) end
@@ -2003,6 +2099,7 @@ function W.Tick(now, p)
         scanItems(now, p)
         checkPendingTriggers(p)
     end
+    if heavyDue(now, "nextHeldSweep", 1) then HK.sweepMarked(p) end
     if heavyDue(now, "nextHook", 5) then
         hookSpawners()
         hookTriggers()
@@ -2043,7 +2140,7 @@ function W.Receive(from, kind, a)
     end
     local ref = a[1]
     if not ref then return end
-    if debugging() and kind ~= "na" then
+    if debugging() and kind ~= "na" and W.logStream("in", kind, ref) then
         -- (look it up without leaving a cached match behind: the log mustn't change what happens)
         local cached = W.refCache[ref]
         local e = resolve(ref, NPC_TOLERANCE)
@@ -2084,7 +2181,7 @@ function W.Receive(from, kind, a)
     elseif kind == "kd" then
         onKilled(ref, n(4) and Vector(n(2), n(3), n(4)) or nil)
     elseif kind == "tg" then
-        onTrigger(ref, from)
+        onTrigger(ref, from, a[2])
     elseif kind == "io" then
         if a[2] then onOutput(ref, a[2]) end
     elseif kind == "ai" then
@@ -2195,6 +2292,8 @@ local function markHeld(e, how)
     end
     dbg("held: %s '%s' -> %d", e:GetClassname(), e:GetName(), how)
     e:Attribute_SetIntValue(HELD_ATTR, how)
+    W.marked[e] = how ~= 0 or nil
+    if how == HELD_POCKET and active() then HK.pocketTaken(e) end
     if how ~= 0 then
         -- someone else's stream may have had it frozen in our world: it's ours now
         local st = W.props[e]
@@ -2212,6 +2311,76 @@ local function markHeld(e, how)
                 send("us", ref)
             end
         end
+    end
+end
+
+-- A shared item (ammo, resin, a health pen, a grenade) put in a wrist pocket is taken, like one put in the
+-- backpack: the others lose their copy now, not when we use it. Otherwise theirs, frozen to follow our
+-- hand, drops to the floor under our avatar once our stream stops, for them to take as well (review HIGH-2).
+-- Sent once: when we use it later, the same ref could match another copy lying where this one was.
+function HK.pocketTaken(e)
+    local class = e:GetClassname()
+    if class:sub(1, 5) ~= "item_" or personalItem(class) or questItem(e) then return end
+    local it = W.items[e]
+    if not it then
+        it = { ref = refOf(e), pos = e:GetOrigin() }
+        W.items[e] = it
+    end
+    it.mine = true
+    if not W.suppressItem[it.ref] then
+        W.suppressItem[it.ref] = true
+        send("pg", it.ref)
+    end
+end
+
+-- Held marks are saved with the game, and the game's pickup and release events don't always fire (AlyxLib
+-- says so), so a mark can outlive the grip: a "held" item is never removed, moved or corrected for the
+-- others, and leaves duplicates and floating copies (review HIGH-1). A hand mark goes once the item is
+-- nowhere near our hands; a pocket mark once the item is far from us and moving (a pocketed item either
+-- goes where we go or stays put wherever the game keeps it: it doesn't fly about on its own).
+HK.STALE_HAND = 110           -- a held item's middle is within this of a hand
+HK.STALE_POCKET = 320         -- a pocketed item stays this close to us...
+HK.POCKET_MOVED = 8           -- ...or doesn't move this far between sweeps
+function HK.collectMarked()
+    W.marked = setmetatable({}, { __mode = "k" })
+    local n = 0
+    for _, e in ipairs(Entities:FindAllInSphere(Vector(0, 0, 0), 100000)) do
+        if e.Attribute_GetIntValue and e:Attribute_GetIntValue(HELD_ATTR, 0) ~= 0 then
+            W.marked[e] = true
+            n = n + 1
+        end
+    end
+    if n > 0 then dbg("held: %d marked items in this world", n) end
+end
+
+function HK.sweepMarked(p)
+    local _, hands = vrHands(p)
+    local spots = {}
+    for _, hand in ipairs(hands) do table.insert(spots, hand:GetOrigin()) end
+    table.insert(spots, p:EyePosition())
+    local me = p:GetCenter()
+    W.markedAt = W.markedAt or setmetatable({}, { __mode = "k" })
+    for e in pairs(W.marked) do
+        local mark = IsValidEntity(e) and e:Attribute_GetIntValue(HELD_ATTR, 0) or 0
+        local c = mark ~= 0 and e:GetCenter()
+        local stale = false
+        if mark == HELD_HAND and not attachedToPlayer(e) then
+            stale = true
+            for _, at in ipairs(spots) do
+                if (c - at):Length() < HK.STALE_HAND then stale = false end
+            end
+        elseif mark == HELD_POCKET and not attachedToPlayer(e) and (c - me):Length() > HK.STALE_POCKET then
+            local was = W.markedAt[e]
+            stale = was ~= nil and (c - was):Length() > HK.POCKET_MOVED
+        end
+        if mark == 0 then
+            W.marked[e] = nil
+        elseif stale then
+            dbg("held: %s '%s' isn't with us any more: mark %d cleared", e:GetClassname(), e:GetName(), mark)
+            e:Attribute_SetIntValue(HELD_ATTR, 0)
+            W.marked[e] = nil
+        end
+        if c then W.markedAt[e] = c end
     end
 end
 

@@ -16,7 +16,7 @@
 AMP = AMP or {}
 local A = AMP
 A.VERSION = "0.6.2"
-A.PROTO = 4
+A.PROTO = 5
 
 local MODEL_ALYX = "models/characters/alyx/alyx.vmdl"
 local RIG_MODEL = "models/alyxmp/avatar.vmdl"
@@ -273,6 +273,7 @@ function A.HideOverlays()
 end
 A.isVR = IS_VR
 
+DoIncludeScript("alyxmp/trigger_rules.lua", nil)   -- (data for world.lua, generated from the maps)
 DoIncludeScript("alyxmp/world.lua", nil)
 DoIncludeScript("alyxmp/zones.lua", nil)
 
@@ -1634,6 +1635,7 @@ function A.TeleportNear(x, y, z, yaw)
     p:SetOrigin(dest)
     if yaw and not IS_VR then p:SetAngles(0, yaw, 0) end
     A.Emit("tp", fmt(dest.x), fmt(dest.y), fmt(dest.z))
+    if A.World and A.World.FirePendingTriggers then A.World.FirePendingTriggers("teleported to a player") end
 end
 
 ---------------------------------------------------------------------------------------------------

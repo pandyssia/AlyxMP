@@ -33,6 +33,7 @@ namespace AlyxMP
         public readonly Dictionary<Msg, Bucket> Limits = new Dictionary<Msg, Bucket>();
         public int Dropped;
         public DateTime DroppedSince;
+        public Bucket WorldEvents;       // host side: their one-off world events (Session.AllowedWorld)
 
         public string Map => Last?.Map ?? RosterMap;
         public bool InLevel(DateTime now) =>
@@ -57,7 +58,7 @@ namespace AlyxMP
     /// </summary>
     sealed class Session : IDisposable
     {
-        public const int Proto = 4;
+        public const int Proto = 5;
         public const int DefaultPort = 27420;
         public const int MaxPlayers = 8;
         const string SyncSave = "amp_sync";
@@ -97,6 +98,7 @@ namespace AlyxMP
             { Msg.Pong, new double[] { 4, 8 } }, { Msg.SaveRequest, new double[] { 0.1, 1 } },
         };
         static readonly double[] LanWorldLimit = { 360, 1000 };
+        static readonly double[] WorldEventLimit = { 80, 800 };   // a guest's one-off world events (AllowedWorld)
         // how far from where a guest stands what it reports may happen (world message kind -> units)
         static readonly Dictionary<string, double> WorldRange = new Dictionary<string, double>
         {
@@ -389,12 +391,12 @@ namespace AlyxMP
         }
 
         // LAN mode: the mod's LAN timing (players and objects sent more often, shown closer to live), switched in the
-        // running game with amp_cfg lan. "auto" turns it on once every ping has been under LanOnMs for LanSettle
-        // ticks, and off once one has been over LanOffMs (or unknown) for as long. Each launcher decides for itself
-        // from the pings it already has (a host measures each guest's; a guest gets everyone's in the roster), so
-        // nothing new goes over the wire.
+        // running game with amp_cfg lan. On the host, "auto" turns it on once every guest's ping has been under
+        // LanOnMs for LanSettle ticks, and off once one has been over LanOffMs (or unknown) for as long. A guest on
+        // "auto" follows the host (Msg.Lan), so the rate a guest sends at matches what the host takes from it.
         const int LanOnMs = 15, LanOffMs = 30, LanSettle = 3;
         bool lanOn;
+        bool hostLan;                    // guest: the host's LAN mode, as it last told us
         int lanGood, lanBad;
 
         /// <summary>Whether LAN timing is on in this session now.</summary>
@@ -422,9 +424,10 @@ namespace AlyxMP
             var mode = Prefs?.LanMode ?? "auto";
             bool want;
             string why;
-            if (!Active) { want = false; why = "not in a session"; }
+            if (!Active) { want = hostLan = false; why = "not in a session"; }
             else if (mode == "on") { want = true; why = "LAN mode set to On"; }
             else if (mode == "off") { want = false; why = "LAN mode set to Off"; }
+            else if (!IsHost) { want = hostLan; why = "following the host"; }
             else
             {
                 int worst = WorstPing();
@@ -434,8 +437,9 @@ namespace AlyxMP
             if (want == lanOn) return;
             lanOn = want;
             lanGood = lanBad = 0;
-            // a guest's world-message allowance follows (Allowed)
+            // a guest's world-message allowance follows (AllowedWorld), and guests on Auto follow us
             foreach (var p in players.Values) p.Limits.Remove(Msg.World);
+            if (IsHost) Broadcast(Msg.Lan, lanOn ? "1" : "0");
             game.Send($"amp_cfg lan {(lanOn ? 1 : 0)}");
             Log?.Invoke($"LAN mode {(lanOn ? "on" : "off")} ({why}).");
         }
@@ -508,11 +512,34 @@ namespace AlyxMP
         bool Allowed(Player p, Msg type)
         {
             if (!Limits.TryGetValue(type, out var lim)) return true;
-            // a LAN-mode host takes LAN-mode guests' faster object updates (world.lua SEND_RATE: 30 a second
-            // for each moving object, against 15); the network can carry it
-            if (type == Msg.World && lanOn) lim = LanWorldLimit;
             if (!p.Limits.TryGetValue(type, out var b)) p.Limits[type] = b = new Bucket(lim[0], lim[1]);
-            if (b.Take()) return true;
+            return b.Take() || CountDrop(p, type);
+        }
+
+        /// <summary>
+        /// World messages come in two kinds with their own allowances. Streamed updates (an object moving, an
+        /// enemy's aim) are sent many times a second and the next one replaces the last: over the allowance they're
+        /// dropped, never a reason to disconnect (knocking over a stack of boxes streams them all). One-off events
+        /// (a pickup, a trigger, a kill) are never re-sent, so they get a separate, generous allowance that
+        /// streaming can't use up; only a flood of those counts against the guest (review HIGH-5).
+        /// </summary>
+        bool AllowedWorld(Player p, string kind)
+        {
+            if (kind == "p" || kind == "pr" || kind == "ai")
+            {
+                // a LAN-mode host takes LAN-mode guests' faster object updates (world.lua: 30 a second for each
+                // moving object, against 15); the network can carry it
+                var lim = lanOn ? LanWorldLimit : Limits[Msg.World];
+                if (!p.Limits.TryGetValue(Msg.World, out var s)) p.Limits[Msg.World] = s = new Bucket(lim[0], lim[1]);
+                return s.Take();
+            }
+            p.WorldEvents ??= new Bucket(WorldEventLimit[0], WorldEventLimit[1]);
+            return p.WorldEvents.Take() || CountDrop(p, Msg.World);
+        }
+
+        /// <summary>One message dropped; a guest that keeps flooding is disconnected. Always false.</summary>
+        bool CountDrop(Player p, Msg type)
+        {
             var now = DateTime.UtcNow;
             if ((now - p.DroppedSince).TotalSeconds > 10)
             {
@@ -584,6 +611,7 @@ namespace AlyxMP
                     if (o != np) conn.Send(Msg.PlayerJoined, $"{o.Id}\t{o.Name}");
                 Broadcast(Msg.PlayerJoined, $"{np.Id}\t{np.Name}", np);
                 conn.Send(Msg.ZoneStatus, zoneStatus);
+                conn.Send(Msg.Lan, lanOn ? "1" : "0");
                 game.Send($"amp_p {np.Id} {np.Name}");
                 Note($"{np.Name} joined the game");
                 if (f.Length > 4 && f[4] != GamePaths.BuildId(hla))
@@ -596,7 +624,7 @@ namespace AlyxMP
             }
 
             var now = DateTime.UtcNow;
-            if (!Allowed(p, type)) return;
+            if (type != Msg.World && !Allowed(p, type)) return;   // (world messages: AllowedWorld, by kind)
             switch (type)
             {
                 case Msg.State:
@@ -651,7 +679,9 @@ namespace AlyxMP
                 case Msg.World:
                     // only what a player can cause, well-formed, and near where they are
                     var wp = Clean.GuestWorld(Text(body), out var where);
-                    if (wp == null || !Plausible(p, wp.Substring(0, wp.IndexOf(' ') < 0 ? wp.Length : wp.IndexOf(' ')), where)) return;
+                    if (wp == null) return;
+                    var wkind = wp.Substring(0, wp.IndexOf(' ') < 0 ? wp.Length : wp.IndexOf(' '));
+                    if (!AllowedWorld(p, wkind) || !Plausible(p, wkind, where)) return;
                     Broadcast(Msg.World, $"{p.Id}\t{wp}", p);
                     QueueWorld(p.Id, wp);
                     RecordJournal(p.Id, wp);
@@ -1003,6 +1033,10 @@ namespace AlyxMP
                     break;
                 case Msg.Notice:
                     Note(Clean.Chat(text));
+                    break;
+                case Msg.Lan:
+                    hostLan = text == "1";
+                    UpdateLan();
                     break;
                 case Msg.Release:
                     ReleaseHold("Everyone's in - go!");

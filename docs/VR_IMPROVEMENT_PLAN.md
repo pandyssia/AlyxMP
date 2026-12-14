@@ -474,6 +474,13 @@ VR yet**:
 | 15.1 (part) | The heavy periodic scans run at most one per frame instead of landing together | Frame times (not measured) |
 | H5 (logging) | Health stations, their vials and the station events are written to the debug log on both PCs. Nothing about stations is synced yet | One session's log, guest using a station |
 | (logging) | The gun in hand and its child entities are logged on weapon switch and upgrade, to learn how upgrades sit on a gun before showing them on avatars | One session's log |
+| Review CRITICAL-1 | `trigger_multiple` and `trigger_look` aren't shared any more: each player's own copy fires when they walk in or look. Replayed, they welded the other player to reviver sockets and lifts (`!activator`), teleported them with a fade, and locked the a5_vault exit door. A `trigger_once` set off by something carried (a reviver heart) fires on the other side with no activator, and so does a catch-up replay | That nothing needed hangs on a look or touch trigger only one player sets off |
+| Review HIGH-3 | Ambush triggers fire on the other side at once, wherever that player is (342 `trigger_once` in the campaign that only spawn or wake enemies, listed per map in `trigger_rules.lua`, generated from the map data). A guest's enemies aren't removed as "ghosts" for 90 s after the guest set off a trigger, and a guest isn't resynced as "behind" while a trigger is waiting for them | That both worlds get each ambush together |
+| Review HIGH-4 | **Go to them**, **Bring here** and **Bring everyone** fire the triggers that were waiting for you, in order: you're past them | That the story moves on after a teleport (Russell's scene, the glove room door) |
+| Review HIGH-1 | Held marks that outlive the grip (saved with the game, or a release event that never came) are cleared: a hand mark once the item isn't near a hand, a pocket mark once the item is far away and moving. A held item that hasn't moved for 10 s stops streaming | Where the game keeps pocketed items (the debug log shows marks being cleared) |
+| Review HIGH-2 | Putting a shared item (ammo, resin, health pen, grenade) in a wrist pocket takes it from the others at once, like the backpack. Before, their copy dropped to the floor under your avatar for them to take too | |
+| Review MEDIUM-6 | The debug log writes each streamed object or enemy at most once every 2 s; one-off events are always logged | |
+| Review MEDIUM-7 | Protocol 5: builds from before these fixes (and upstream) can't join this one by mistake | |
 
 Done in the launcher (builds; not yet used in a session):
 
@@ -483,6 +490,12 @@ Done in the launcher (builds; not yet used in a session):
 | 10 | Buttons under the player list: **Go to them**, **Bring here** (host), **I'm stuck** (guest), **Save now**. In the Game box: **Bring everyone here** and **Restart checkpoint** (host, asks first). They run the same code as `/tp`, `/stuck` and `/checkpoint`, so the host still decides every teleport. The "let anyone teleport anyone" host option wasn't needed: any player can now use **Go to them**, including a host trapped behind a door. |
 | 0, 8 (launcher part) | **LAN: Auto/On/Off** button and **Debug log** checkbox in the Game box (`amp_cfg lan`, `-ampdebug -condebug`), and **Save logs**, which copies the game's `console.log` and the launcher's log to a dated folder on the desktop. Not yet checked: where the game actually writes `console.log` (the launcher looks in likely places, then searches the game folder). |
 | (fork) | Setup no longer offers NoVR, the launcher has no NoVR/Windowed checkbox and always starts in VR, the version shows as `0.6.2-vr`, and the updater checks pandyssia/AlyxMP's releases. |
+| Review HIGH-5 | A guest's streamed updates (objects moving, wheels turning) and one-off events (pickups, triggers, kills) have separate allowances on the host: a pile of boxes knocked over can't crowd out a pickup or get the guest disconnected. The host decides LAN mode and tells its guests (`Msg.Lan`); a guest on Auto follows it. |
+
+The rest of the December 2026 code review ([docs/agent/REVIEW_2026-12.md](agent/REVIEW_2026-12.md)) is still open: health station vial
+insertion (HIGH-6), backpack clip refs (MEDIUM-1), props left frozen after a reload (MEDIUM-2), quest copies moving
+items too often (MEDIUM-3), world events lost during a guest's load (MEDIUM-4), lift buttons (MEDIUM-5),
+`settleAnim`'s assumptions (MEDIUM-8), and the low ones.
 
 Still to do:
 - Phase 0: the launcher's `/why` command, the latency round trip, and the per-frame cost (phase 15.1).

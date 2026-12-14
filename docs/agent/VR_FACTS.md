@@ -35,6 +35,17 @@ Bugs 1-4 and 9 are **fixed in the Lua and pass the fake-engine tests, but haven'
 - 3b: a wheel or crank finished by another player is settled where theirs ended before its completion outputs
   (which often lock it) run: `settleAnim`. See bug 9.
 - 4: `hookTriggers()` runs at load and every 5 s.
+- 3 (review CRITICAL-1, map data): `trigger_multiple` and `trigger_look` are no longer shared. In the campaign
+  their outputs do things to `!activator`: reviver power-unit triggers (13) parent it to the socket, lift triggers
+  `SetAnchorParent` it to the lift, the zombie-clip triggers teleport `!player` with a fade, and a5_vault's
+  `corridor2_looktrigger` closes and locks `upsidedownroom_exitdoor`. Replayed with the local player as activator,
+  wherever they were, they did all that to the other player. A `trigger_once` set off by an object (`tg ref o`)
+  and catch-up replays fire with no activator. Ambush-only `trigger_once` (342, `trigger_rules.lua`) fire at once.
+  Unconfirmed in the engine: that `FireOutput` with a nil activator skips `!activator` targets rather than erroring.
+- 1-2 (review HIGH-1/2): held marks are swept (hand: away from the hands; pocket: far and moving), and pocketing
+  a shared item sends `pg` once. Unknown: where the game keeps an item in a wrist pocket (attached to the wrist,
+  or parked somewhere): the debug log's "isn't with us any more" lines will show whether pocket marks get cleared
+  wrongly.
 
 - 7: partly fixed. An item the VR events say we grabbed is tracked (`trackTaken`) and reported when it goes,
   wherever it was. Items that never pass through a hand still use the old guess.

@@ -28,6 +28,10 @@ def run_until(session, cond, timeout=5.0):
 
 def world_session(**kw):
     """Host at the origin, guest next to the action at (480,0,0); some entities near the guest."""
+    return Session(world_session_scenario(), **kw)
+
+
+def world_session_scenario():
     sc = Scenario()
     sc.add(CLIP, key="clip", name="", origin=(500, 0, 0), model="models/props/clip.vmdl")
     sc.add(VIAL, key="vial", origin=(510, 20, 0), model="models/props/vial.vmdl")
@@ -35,7 +39,7 @@ def world_session(**kw):
     sc.add(PROP, key="barrel", name="the_barrel", origin=(540, 40, 20), model="models/props/barrel.vmdl")
     sc.add("trigger_once", key="trig", name="door_trigger", origin=(480, 0, 0))
     sc.place_player("guest", (480, 0, 0))
-    return Session(sc, **kw)
+    return sc
 
 
 # ---- 1. harness smoke -----------------------------------------------------------------------------
@@ -45,7 +49,7 @@ def test_both_games_load_and_say_hello():
         assert g.errors() == []
         assert g.is_ready()
         hello = [l for l in g.amp_lines("hello")]
-        assert hello and hello[0].split()[1] == "4"            # A.PROTO
+        assert hello and hello[0].split()[1] == "5"            # A.PROTO
         assert hello[0].split()[4] == "1"                      # VR
         assert g.amp_lines("ready") == ["ready a2_quarantine_entrance"]
         assert g.lua.eval("AMP.cfg.mp") == "1"
@@ -278,6 +282,101 @@ def test_C3_trigger_past_a_door_waits_until_the_player_is_inside_it():
     assert s.errors() == {}
 
 
+def test_remote_trigger_multiple_is_never_replayed():
+    """Review CRITICAL-1: a lift's trigger_multiple attaches !activator to the lift; replayed, it would weld the
+    other player to a lift they aren't on. Each player's own copy fires when they walk in."""
+    sc = Scenario().add("trigger_multiple", key="lift", name="elev_trigger_player_inside", origin=(480, 0, 0),
+                        mins="-64 -64 0", maxs="64 64 96")
+    sc.place_player("guest", (480, 0, 0))          # even standing in it
+    s = Session(sc)
+    g_lift = s.guest.e("lift")
+    s.guest.record_output(g_lift, "OnStartTouch")
+    s.guest.record_output(g_lift, "OnTrigger")
+    s.host.fire_output(s.host.e("lift"), "OnStartTouch")
+    s.host.fire_output(s.host.e("lift"), "OnTrigger")
+    s.run(2.0)
+    assert s.sent(src=1, kind="io") == []          # not sent at all
+    s.inject(2, 1, "io %s OnStartTouch" % s.host.ref_of(s.host.e("lift")))   # (an older build still sends it)
+    s.run(1.0)
+    assert s.guest.outputs_fired(g_lift, "OnStartTouch") == []
+    assert s.guest.outputs_fired(g_lift, "OnTrigger") == []
+    assert s.errors() == {}
+
+
+def test_trigger_set_off_by_an_object_replays_with_no_activator():
+    """Review CRITICAL-1: a reviver heart in its socket fires a trigger whose relay parents !activator to the
+    socket. The other side fires it with no activator, so its player isn't the one welded there."""
+    s = world_session()
+    s.run(0.5)
+    g_trig, h_trig = s.guest.e("trig"), s.host.e("trig")
+    s.guest.record_output(g_trig, "OnTrigger")
+    heart = s.host.spawn("prop_physics", origin=(4, 0, 40), model="models/props/heart.vmdl")
+    s.host.parent(heart, s.host.hand(1))           # in the host's hand: theirs
+    s.host.fire_output(h_trig, "OnTrigger", activator=heart)
+    run_until(s, lambda: not s.guest.valid(g_trig))
+    assert [m.payload.split()[-1] for m in s.sent(src=1, kind="tg")] == ["o"]
+    fired = s.guest.outputs_fired(g_trig, "OnTrigger")
+    assert len(fired) == 1 and fired[0][1] is None
+    assert s.errors() == {}
+
+
+def test_ambush_trigger_from_the_map_rules_fires_at_once_far_away():
+    """Review HIGH-3: a trigger_once listed as ambush-only (trigger_rules.lua) fires on the other side at once,
+    so both worlds get the enemies together."""
+    sc = Scenario().add("trigger_once", key="amb", origin=(-2290, 2750, 200))   # listed for a2_quarantine_entrance
+    sc.add("trigger_once", key="other", origin=(-2290, 2650, 200))             # not listed
+    sc.place_player("guest", (3000, 0, 0))
+    s = Session(sc)
+    g_amb, g_other = s.guest.e("amb"), s.guest.e("other")
+    s.guest.record_output(g_amb, "OnTrigger")
+    s.guest.record_output(g_other, "OnTrigger")
+    s.host.fire_output(s.host.e("amb"), "OnTrigger")
+    s.host.fire_output(s.host.e("other"), "OnTrigger")
+    run_until(s, lambda: s.guest.outputs_fired(g_amb, "OnTrigger"))
+    s.run(1.0)
+    assert len(s.guest.outputs_fired(g_amb, "OnTrigger")) == 1
+    assert s.guest.outputs_fired(g_other, "OnTrigger") == []      # held back: we're far away
+    assert s.errors() == {}
+
+
+def test_teleport_to_a_player_fires_their_held_back_triggers_in_order():
+    """Review HIGH-4: "Go to them" puts you past the triggers; they fire then, oldest first."""
+    sc = Scenario().add("trigger_once", key="t1", origin=(1000, 0, 0))
+    sc.add("trigger_once", key="t2", origin=(1500, 0, 0))
+    sc.place_player("guest", (-3000, 0, 0))
+    s = Session(sc)
+    g1, g2 = s.guest.e("t1"), s.guest.e("t2")
+    s.guest.record_output(g1, "OnTrigger")
+    s.guest.record_output(g2, "OnTrigger")
+    s.host.fire_output(s.host.e("t1"), "OnTrigger")
+    s.run(0.5)
+    s.host.fire_output(s.host.e("t2"), "OnTrigger")
+    s.run(1.0)
+    assert s.guest.outputs_fired(g1, "OnTrigger") == [] and s.guest.outputs_fired(g2, "OnTrigger") == []
+    s.guest.A.TeleportNear(2000, 0, 0)
+    s.run(0.5)
+    f1, f2 = s.guest.outputs_fired(g1, "OnTrigger"), s.guest.outputs_fired(g2, "OnTrigger")
+    assert len(f1) == 1 and len(f2) == 1
+    log = s.guest.lua.eval("FAKE.outputlog")
+    seq = [log[i]["ent"] for i in range(1, len(log) + 1) if log[i]["output"] == "OnTrigger"]
+    assert s.guest.same(seq[0], g1) and s.guest.same(seq[1], g2)
+    assert s.errors() == {}
+
+
+def test_catch_up_replay_fires_triggers_with_no_activator():
+    """A joining player's catch-up: whatever the trigger did to "!activator" was done to whoever set it off."""
+    s = world_session()
+    s.run(0.5)
+    g_trig = s.guest.e("trig")
+    s.guest.record_output(g_trig, "OnTrigger")
+    s.guest.teleport_player((-3000, 0, 0))
+    s.inject(2, 1, "J tg %s p" % s.host.ref_of(s.host.e("trig")))
+    run_until(s, lambda: s.guest.outputs_fired(g_trig, "OnTrigger"))
+    fired = s.guest.outputs_fired(g_trig, "OnTrigger")
+    assert len(fired) == 1 and fired[0][1] is None
+    assert s.errors() == {}
+
+
 def test_remote_hand_door_close_is_not_replayed():
     """Another player can open a door for you, never shut one (prop_door_rotating: closed by input)."""
     sc = Scenario().add("prop_door_rotating", key="door", name="apt_door", origin=(40, 0, 0))
@@ -328,6 +427,24 @@ def test_debug_log_lines_when_switched_on():
     assert any("event item_pickup" in l for l in dbg)
     assert any(" in 1 pg " in l and "HELD" in l for l in dbg)
     assert not [l for l in s.host.lines if l.startswith("[AMPDBG]")]    # off by default
+    assert s.errors() == {}
+
+
+def test_debug_log_throttles_streamed_updates_but_not_one_off_events():
+    """Review MEDIUM-6: an object streamed 15-30 times a second is logged once every couple of seconds."""
+    s = world_session(cmdline=["-ampdebug"])
+    s.run(0.5)
+    push_prop(s, s.guest, s.guest.e("crate"), dx=300, seconds=3.0)
+    s.guest.drain()
+    s.host.drain()
+    sent = len(s.sent(src=2, kind="p"))
+    out = [l for l in s.guest.lines if "] out p " in l or l.split(" ", 2)[-1].startswith("out p ")]
+    inn = [l for l in s.host.lines if " in 2 p " in l]
+    assert sent >= 30
+    assert 1 <= len(out) <= 3 and 1 <= len(inn) <= 3
+    s.inject(2, 1, "pg " + s.guest.ref_of(s.guest.e("vial")))
+    s.guest.drain()
+    assert any(" in 1 pg " in l for l in s.guest.lines)     # one-off: always logged
     assert s.errors() == {}
 
 
@@ -416,6 +533,76 @@ def test_pocketed_item_is_the_one_just_let_go_of():
     s.guest.fire_event("player_stored_item_in_itemholder", userid=2, item=VIAL, item_name="")
     assert v.Attribute_GetIntValue(v, "amp_held", 0) == 2
     assert near.Attribute_GetIntValue(near, "amp_held", 0) == 0
+
+
+def test_pocketing_a_shared_item_takes_it_from_the_others_once():
+    """Review HIGH-2: a pocketed health pen is taken, like one put in the backpack: the other's copy goes now.
+    Using it later sends nothing more (the same ref could match another pen lying there)."""
+    s = world_session()
+    s.host.spawn(VIAL, key="vial2", origin=(530, 20, 0), model="models/props/vial.vmdl")
+    s.guest.spawn(VIAL, key="vial2", origin=(530, 20, 0), model="models/props/vial.vmdl")
+    s.run(0.5)
+    v = s.guest.e("vial")
+    s.guest.fire_event("item_pickup", userid=2, item=VIAL, item_name="", wasparentedto=0)
+    s.guest.fire_event("item_released", userid=2, item=VIAL, item_name="")
+    s.guest.fire_event("player_stored_item_in_itemholder", userid=2, item=VIAL, item_name="")
+    run_until(s, lambda: not s.host.valid(s.host.e("vial")))
+    assert not s.host.valid(s.host.e("vial"))
+    v.Kill(v)                                      # used, later
+    s.run(1.0)
+    assert len(s.sent(src=2, kind="pg")) == 1
+    assert s.host.valid(s.host.e("vial2"))         # the pen next to it is still there
+    assert s.errors() == {}
+
+
+def test_stale_hand_mark_is_cleared_once_the_item_is_nowhere_near_our_hands():
+    """Review HIGH-1: a release event that never came leaves an item marked held; the sweep clears it."""
+    s = world_session()
+    s.run(0.5)
+    v = s.guest.e("vial")
+    s.guest.fire_event("item_pickup", userid=2, item=VIAL, item_name="", wasparentedto=0)
+    assert v.Attribute_GetIntValue(v, "amp_held", 0) == 1
+    s.run(2.5)
+    assert v.Attribute_GetIntValue(v, "amp_held", 0) == 1     # at our hand: kept
+    s.guest.set_origin(v, (1500, 0, 0))            # thrown, and no item_released
+    s.run(2.5)
+    assert v.Attribute_GetIntValue(v, "amp_held", 0) == 0
+    s.inject(2, 1, "pg " + s.guest.ref_of(v))
+    s.run(0.3)
+    assert not s.guest.valid(v)                    # shared again
+    assert s.errors() == {}
+
+
+def test_pocket_mark_is_kept_unless_the_item_moves_about_far_from_us():
+    s = world_session()
+    s.run(0.5)
+    v = s.guest.e("vial")
+    s.guest.fire_event("player_stored_item_in_itemholder", userid=2, item=VIAL, item_name="")
+    assert v.Attribute_GetIntValue(v, "amp_held", 0) == 2
+    s.guest.set_origin(v, (480, 0, -5000))         # wherever the game keeps pocketed items: still
+    s.run(3.0)
+    assert v.Attribute_GetIntValue(v, "amp_held", 0) == 2
+    for i in range(4):                             # lying in the world, kicked about
+        s.guest.set_origin(v, (2000 + 50 * i, 0, 0))
+        s.run(1.0)
+    assert v.Attribute_GetIntValue(v, "amp_held", 0) == 0
+    assert s.errors() == {}
+
+
+def test_held_marks_from_a_save_are_swept_after_loading():
+    """A mark saved with the game is found at load and cleared if the item isn't with us."""
+    sc = world_session_scenario()
+    s = Session(sc, boot=False)
+    for g in (s.host, s.guest):
+        e = g.e("crate")
+        e.Attribute_SetIntValue(e, "amp_held", 1)
+    s.boot()
+    s.run(2.5)
+    g_crate = s.guest.e("crate")                   # 60 units from the guest's hand: could be in it
+    h_crate = s.host.e("crate")                    # 500 units from the host
+    assert g_crate.Attribute_GetIntValue(g_crate, "amp_held", 0) == 1
+    assert h_crate.Attribute_GetIntValue(h_crate, "amp_held", 0) == 0
+    assert s.errors() == {}
 
 
 BATTERY = "item_hlvr_prop_battery"         # a quest item: everyone gets their own copy
@@ -624,6 +811,32 @@ def test_enemy_death_is_relayed_to_the_other_game():
     assert [m.kind for m in s.sent(src=1, kind="kd")] == ["kd"]
     run_until(s, lambda: not s.guest.valid(s.guest.e("z")) or s.guest.e("z")["_health"] <= 0)
     assert s.guest.e("z")["_health"] <= 0 or not s.guest.valid(s.guest.e("z"))
+
+
+def ghost_was_removed(s, z):
+    return not s.guest.valid(z) or "0" in fired_inputs(s.guest, z, "SetHealth")
+
+
+def test_enemy_only_in_the_guests_world_is_removed_as_a_ghost():
+    """Baseline for the next test: the host's audit removes an enemy the host doesn't have."""
+    s = world_session()
+    s.guest.teleport_player((-3000, 0, 0))
+    s.run(0.5)
+    z = s.guest.spawn("npc_zombie", origin=(-2900, 0, 0), model="models/zombie.vmdl")
+    s.run(25.0)
+    assert ghost_was_removed(s, z)
+
+
+def test_guests_ambush_enemies_are_not_ghosts_while_the_hosts_trigger_waits():
+    """Review HIGH-3: the guest walked into a trigger first; its enemies spawned here, the host's copy of the
+    trigger waits for the host. They aren't removed as ghosts meanwhile."""
+    s = world_session()
+    s.run(0.5)
+    s.guest.fire_output(s.guest.e("trig"), "OnTrigger")    # the guest walked in
+    z = s.guest.spawn("npc_zombie", origin=(600, 0, 0), model="models/zombie.vmdl")
+    s.run(25.0)
+    assert not ghost_was_removed(s, z)
+    assert s.errors() == {}
 
 
 def test_physical_button_oni_is_synced_and_replayed_as_oni():

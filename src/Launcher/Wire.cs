@@ -40,6 +40,7 @@ namespace AlyxMP
         Challenge = 24,  // H>C  nonce   sent on connect; Hello answers with HMAC-SHA256(code \n password, nonce \n proto),
                          //      so the join code and password never cross the network
         SaveRequest = 25,// C>H  -     a guest pressed Save in the in-game menu: the host saves (its world is everyone's)
+        Lan = 26,        // H>C  1|0   the host's LAN mode: a guest on Auto follows it (its allowance matches)
     }
 
     /// <summary>
@@ -260,9 +261,10 @@ namespace AlyxMP
                     return s;
                 case "pg":
                 case "bk":
-                case "tg":
                 case "us":
                     return a.Length == 2 && m.Success ? s : null;
+                case "tg":      // tg <ref> p|o: walked in, or set off by something they carried
+                    return a.Length == 3 && m.Success && (a[2] == "p" || a[2] == "o") ? s : null;
                 case "kd":
                     if (a.Length != 5 || !m.Success || !Nums(a, 2, 3, out v)) return null;
                     where = v;
