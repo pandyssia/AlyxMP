@@ -1,7 +1,7 @@
 # VR facts, known bugs and HL:Alyx game events (for agents)
 
-The mod was developed mainly for NoVR (mouse and keyboard). The user plays **both players in VR on LAN, with no
-NoVR**. Treat every NoVR-dependent path below as dead code in that setup. Plan and priorities:
+Upstream AlyxMP was developed mainly for NoVR (mouse and keyboard). This fork's user plays **both players in VR
+on LAN, with no NoVR**. Line numbers below refer to upstream v0.6.2 unless a symbol is named; grep the symbol. Treat every NoVR-dependent path below as dead code in that setup. Plan and priorities:
 `docs/VR_IMPROVEMENT_PLAN.md`.
 
 ## Telling VR and NoVR apart in code
@@ -14,8 +14,8 @@ NoVR**. Treat every NoVR-dependent path below as dead code in that setup. Plan a
 | Symbol | Where | Why it fails in VR |
 |---|---|---|
 | ~~`held(e)` reads `picked_up` attribute~~ | world.lua `held` | **Fixed (C1/C2):** now also checks the `amp_held` attribute (1 = hand, 2 = wrist pocket; set from VR item events, see "VR: what the local player holds" at the end of world.lua) and whether the item is parented to the player, the HMD or a hand |
-| `AMP_OnUseExtra` (`us` messages) | world.lua:1064-1083; hook line ModFiles.cs:23 | It lives in NoVR's `useextra.lua`, which only runs with NoVR |
-| Quest-item copies | world.lua:1098-1105 (inside `runUses`) | Only reached through `us` |
+| `AMP_OnUseExtra` (`us` messages) | world.lua `AMP_OnUseExtra`; hook line ModFiles.cs | It lives in NoVR's `useextra.lua`, which only runs with NoVR. Still true for everything except quest items (below) |
+| ~~Quest-item copies~~ | world.lua `markHeld`, `runUses` | **Fixed (fork):** a VR grab of a quest item sends `us` once; the receiver puts its copy in front of the player (not if held, parented, or a journal replay) |
 | ~~`W.OnPickup` via `physgun_pickup`~~ | main.lua:1825, world.lua `W.OnPickup` | **Not NoVR-only after all:** AlyxLib relies on it firing in VR (with `entindex`) in the same frame as `item_pickup`. The held fix now uses it to name the exact entity. Unconfirmed: whether `W.OnPickup`'s own ownership claim then runs in VR too (check the debug log). |
 | Shot tracer (`W.LocalShot`) | main.lua:1314 `not IS_VR` | Skipped in VR |
 | `animCompleted`, `NOVR_DONE`, `NOVR_POSITION` | world.lua:871-1015 | Return early in VR, which is fine: the VR game fires `Position` itself |
@@ -32,8 +32,12 @@ Bugs 1-4 are **fixed in the Lua and pass the fake-engine tests, but haven't been
   Catch-up journal replays are still applied immediately.
 - 4: `hookTriggers()` runs at load and every 5 s.
 
-**Debug log:** add `-ampdebug` (and `-condebug`, to write the console to a file) to HL:Alyx's Steam launch
-options, or send `amp_cfg debug 1`. It prints `[AMPDBG]` lines: every world message sent (`out ...`) and
+- 7: partly fixed. An item the VR events say we grabbed is tracked (`trackTaken`) and reported when it goes,
+  wherever it was. Items that never pass through a hand still use the old guess.
+
+**Debug log:** add `-ampdebug` (and `-condebug`, to write the console to a file) to the launcher's
+`%APPDATA%\AlyxMP\settings.txt` as `extra=...` (the launcher starts the game itself), or send
+`amp_cfg debug 1`. It prints `[AMPDBG]` lines: every world message sent (`out ...`) and
 received (`in <from> <kind> ... -> <class 'name' HELD|free at <dist>> | MISSING`), every VR item event with all
 its fields, held marks, and held-back triggers.
 

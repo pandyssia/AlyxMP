@@ -1,7 +1,8 @@
 # Alyx MP in VR: code review and improvement plan
 
-Reviewed version: v0.6.2 (commit 8468542). Scope: playing with every player in VR (no NoVR), the
-setup the mod's author tests least. Line numbers refer to that commit.
+Reviewed version: upstream v0.6.2 (commit 8468542). Scope: playing with every player in VR (no NoVR), the
+setup the mod's author tests least. Line numbers in the findings refer to that commit. This plan is being
+carried out in the fork pandyssia/AlyxMP: see **Fix status** and the progress column in **Order of work**.
 
 Problems reported from several hours of two-player VR co-op on LAN:
 
@@ -461,33 +462,41 @@ Done in the launcher (builds; not yet used in a session):
 | Phase | What changed |
 |---|---|
 | 9 | **Games on your network** list in the Join box (`src/Launcher/Lan.cs`). A host with "Show on my network" ticked (on by default) broadcasts its name, level, player count, password flag, port and join code once a second on UDP 27421. Every launcher listens. Click fills in the address, double-click joins. The join code is shared with the local network only (broadcasts don't cross routers or VPNs), and the password still applies. Checked on this PC: announcements are heard, junk and malformed packets are dropped, a host heard on several adapters is listed once. Not yet checked between two PCs, or with Windows Firewall's first-run prompt. |
-| 10 | Buttons under the player list: **Go to them**, **Bring here** (host), **I'm stuck** (guest), **Save now**. In the Game box: **Bring everyone here** and **Restart checkpoint** (host, asks first). They run the same code as `/tp`, `/stuck` and `/checkpoint`, so the host still decides every teleport. |
+| 10 | Buttons under the player list: **Go to them**, **Bring here** (host), **I'm stuck** (guest), **Save now**. In the Game box: **Bring everyone here** and **Restart checkpoint** (host, asks first). They run the same code as `/tp`, `/stuck` and `/checkpoint`, so the host still decides every teleport. The "let anyone teleport anyone" host option wasn't needed: any player can now use **Go to them**, including a host trapped behind a door. |
+| (fork) | Setup no longer offers NoVR, the launcher has no NoVR/Windowed checkbox and always starts in VR, the version shows as `0.6.2-vr`, and the updater checks pandyssia/AlyxMP's releases. |
 
-Still to do in phase 0: the launcher's `/why` command and the latency round trip.
+Still to do:
+- Phase 0: the launcher's `/why` command, the latency round trip, and the per-frame cost (phase 15.1).
+- Phase 2: driving pickups for items that never pass through a hand (backpack events), and checking the
+  quest-copy behavior in play.
+- Phase 8: raising `Session.Limits` so objects can stream at 30 Hz in LAN mode.
 
 ## 4. Order of work
 
 The work is grouped into four stages. Finish a stage, play through a chapter or two with it, then start the next.
 
+Progress: **built** = written, passes the tests, not yet played in VR. **next** = what to pick up after the
+first logged play session.
+
 **Stage 1: usable on LAN (all small)**
 
-| Order | Work | Fixes | Effort |
-|---|---|---|---|
-| 1 | Phase 10: launcher buttons (go to, bring, sync, checkpoint, "anyone can teleport") | Trapped players can get out today | S |
-| 2 | Phase 0: debug log, the latency measurement (phase 8) and the per-frame cost (phase 15.1) | (finding the causes) | S |
-| 3 | Phase 1: VR-aware held/pocket check, never touch held items | Lost pockets, items taken from hands | S-M |
-| 4 | Phase 9: LAN game list | No typing addresses | S |
-| 5 | Phase 8: LAN mode timing | Smoother players, objects and enemies | S-M |
-| 6 | Phase 3.3: hook later triggers | Missed sequences | S |
+| Order | Work | Fixes | Effort | Progress |
+|---|---|---|---|---|
+| 1 | Phase 10: launcher buttons (go to, bring, sync, checkpoint) | Trapped players can get out today | S | built |
+| 2 | Phase 0: debug log, the latency measurement (phase 8) and the per-frame cost (phase 15.1) | (finding the causes) | S | debug log built; measurements to do |
+| 3 | Phase 1: VR-aware held/pocket check, never touch held items | Lost pockets, items taken from hands | S-M | built |
+| 4 | Phase 9: LAN game list | No typing addresses | S | built |
+| 5 | Phase 8: LAN mode timing | Smoother players, objects and enemies | S-M | built (`-amplan`) |
+| 6 | Phase 3.3: hook later triggers | Missed sequences | S | built |
 
 **Stage 2: the reported problems, and dying without loading a save**
 
-| Order | Work | Fixes | Effort |
-|---|---|---|---|
-| 7 | Phase 2: event-driven pickups, VR quest-item copies | Duplication, missing batteries/vials | M |
-| 8 | Phase 11.1: downed and revive | Most save loads, lost inventory on death, save hitches | L |
-| 9 | Phase 3.1-3.2: group triggers | Trapping at sequences | M-L |
-| 10 | Phase 4: health stations, VR interactions audit | Station host-only | M |
+| Order | Work | Fixes | Effort | Progress |
+|---|---|---|---|---|
+| 7 | Phase 2: event-driven pickups, VR quest-item copies | Duplication, missing batteries/vials | M | mostly built |
+| 8 | Phase 11.1: downed and revive | Most save loads, lost inventory on death, save hitches | L | next |
+| 9 | Phase 3.1-3.2: group triggers | Trapping at sequences | M-L | first part built (C3: a remote trigger waits for you) |
+| 10 | Phase 4: health stations, VR interactions audit | Station host-only | M | needs a debug log from a session |
 
 **Stage 3: getting through every chapter**
 

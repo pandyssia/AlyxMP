@@ -1,7 +1,8 @@
 # AlyxMP architecture reference (for agents)
 
-Dense reference for working on the code. Verified against v0.6.2 (commit 8468542). Line numbers drift: grep
-the quoted symbol if a line doesn't match.
+Dense reference for working on the code. Written against upstream v0.6.2 (commit 8468542), plus the changes
+in this fork (pandyssia/AlyxMP), which are called out as **fork:**. Line numbers drift: grep the quoted symbol
+if a line doesn't match.
 
 ## Model in one paragraph
 There is no engine netcode. Each player runs a full single-player Half-Life: Alyx. In-game Lua (VScript)
@@ -32,24 +33,25 @@ Lua A.Emit(...) -> print "[AMP]<verb> ..."            main.lua:95
 ## Files
 | File | Role |
 |---|---|
-| `mod/game/hlvr/scripts/vscripts/alyxmp/main.lua` (~98 KB) | Entry point; avatars ("puppets"), local state at 20 Hz, zones, HUD/menu (NoVR), console command handlers, game event listeners |
-| `.../alyxmp/world.lua` (~88 KB) | World sync: entity identity (refs), physics props, pickups, breakables, triggers/outputs, wheels and levers, enemies, audits |
+| `mod/game/hlvr/scripts/vscripts/alyxmp/main.lua` (~98 KB) | Entry point; avatars ("puppets"), local state at 20 Hz (30 with `-amplan`), zones, HUD/menu (NoVR), console command handlers, game event listeners |
+| `.../alyxmp/world.lua` (~101 KB) | World sync: entity identity (refs), physics props, pickups, breakables, triggers/outputs, wheels and levers, enemies, audits. **fork:** VR held/pocket tracking, held-back remote triggers, event-driven pickups and quest copies, `[AMPDBG]` debug log |
 | `.../alyxmp/zones.lua` | Generated table of the level-change triggers players can walk into, per map (generator not in the public repo) |
 | `.../alyxmp/precache.lua` | Precache |
 | `mod/game/hlvr/models/alyxmp/avatar.vmdl_c`, `animgraphs/alyxmp_avatar.vanmgrph_c` | Compiled avatar rig and animation graph (sources not in the repo) |
 | `mod/game/hlvr/panorama/...alyxmp_nametag.*` | VR world-panel name tags |
 | `mod/game/alyxmp_glowhud/` | NoVR HUD restyle (packed into a VPK at install, mounted first in gameinfo.gi) |
-| `src/Launcher/Session.cs` (~65 KB) | Session state machine: host/guest, relay, validation, zones, level holds, save sync, chat commands |
+| `src/Launcher/Session.cs` (~65 KB) | Session state machine: host/guest, relay, validation, zones, level holds, save sync, chat commands. **fork:** `GoTo`/`Bring`/`BringAll`/`Stuck`/`Checkpoint` for the launcher's buttons (same paths as the chat commands) |
 | `src/Launcher/Wire.cs` | `Msg` enum, framed `Connection`, `Clean` validators, `Bucket` rate limiter, `JoinProof` (HMAC join code), `PlayerState` |
-| `src/Launcher/GameLink.cs` | Parses `[AMP]` lines into events; launches the game (`-vconsole -vconport`, plus `-novr` flags for NoVR) |
+| `src/Launcher/GameLink.cs` | Parses `[AMP]` lines into events; launches the game through `steam -applaunch` (`-vconsole -vconport`, plus `-novr` flags for NoVR, plus `settings.txt` `extra=`) |
 | `src/Launcher/VConClient.cs` | VConsole2 protocol client |
-| `src/Launcher/MainForm.cs` | WinForms UI: host/join, launch, resync, leave, player list, chat, log |
-| `src/Launcher/Lan.cs` | LAN discovery (local addition). Host broadcast once a second on UDP 27421: `AMPLAN1\tproto\tname\tmap\tplayers\tmax\tpw\tport\tcode`, sent to each adapter's broadcast address, 255.255.255.255 and loopback. The listener validates every field, uses the sender's IP, expires entries after 4 s, and keeps one entry per port+code (preferring an address on one of our subnets). Driven from `MainForm.RefreshLan` (500 ms refresh). |
-| `src/Launcher/Upnp.cs`, `Updater.cs`, `MenuKeys.cs`, `ChatOverlay.cs`, `GameOverlay.cs`, `HlaUi.cs`, `Settings.cs` | UPnP, self-update (GitHub SHA-256 check), NoVR ESC key hook, overlays, settings |
+| `src/Launcher/MainForm.cs` | WinForms UI: host/join, launch, resync, leave, player list, chat, log. **fork:** teleport/stuck/save/checkpoint buttons, "Games on your network" list, "Show on my network" host option; no NoVR or Windowed checkbox (always launches in VR) |
+| `src/Launcher/Lan.cs` | **fork:** LAN discovery. Host broadcast once a second on UDP 27421: `AMPLAN1\tproto\tname\tmap\tplayers\tmax\tpw\tport\tcode`, sent to each adapter's broadcast address, 255.255.255.255 and loopback. The listener validates every field, uses the sender's IP, expires entries after 4 s, and keeps one entry per port+code (preferring an address on one of our subnets). Driven from `MainForm.RefreshLan` (500 ms refresh). |
+| `src/Launcher/Upnp.cs`, `Updater.cs`, `MenuKeys.cs`, `ChatOverlay.cs`, `GameOverlay.cs`, `HlaUi.cs`, `Settings.cs` | UPnP, self-update (GitHub SHA-256 check; **fork:** checks pandyssia/AlyxMP's releases, not upstream's), NoVR ESC key hook, overlays, settings |
 | `src/Common/ModFiles.cs` | Everything written into the game folder (hooks, NoVR patches, HUD VPK, auto-reload weapon scripts) |
 | `src/Common/GamePaths.cs`, `Vpk.cs`, `Theme.cs` | Steam/HLA path discovery, VPK writer and reader, UI theme |
-| `src/Installer/*` | Installer that embeds the launcher and mod files; optionally downloads NoVR |
-| `build.ps1` | `dotnet build` launcher, then installer -> `dist/AlyxMP-Setup.exe`. Needs a .NET SDK that targets net48 |
+| `src/Installer/*` | Installer that embeds the launcher and mod files. Upstream optionally downloads NoVR; **fork:** never does (no option), uninstall still offers to remove one that's there |
+| `build.ps1` | `dotnet build` launcher, then installer -> `dist/AlyxMP-Setup.exe`. Needs a .NET SDK that targets net48 (.NET 10 works) |
+| `devtools/luatest/`, `devtools/vpkgrep.py` | **fork:** offline two-game test harness for the Lua; VPK reader for the game's files |
 
 ## How the mod loads
 - The installer copies the Lua scripts to `<HLA>/game/hlvr/scripts/vscripts/alyxmp/` and appends
@@ -129,8 +131,9 @@ as attributes: `amp_h` (a hash of class|model) and `amp_x/y/z` (where the entity
 progress · `nh`/`np`/`ne` host enemy health/position/target · `nd` guest damage to an enemy · `sh` shot tracer ·
 `na` host audit of living enemies · `pa` host resting position of moved props · `J <msg>` journal catch-up.
 
-**Ownership.** Whoever's game moves a prop simulates it and streams it at 15 Hz (markers 30 Hz); the others call
-`DisableMotion()` and follow it, shown 120 ms behind. When two players move the same prop, the lower id wins.
+**Ownership.** Whoever's game moves a prop simulates it and streams it at 15 Hz (20 with `-amplan`; markers
+30 Hz); the others call `DisableMotion()` and follow it, shown 120 ms behind (90 with `-amplan`). **fork:** never
+an item the local player holds or pockets (`held()`), and a pocketed item isn't streamed. When two players move the same prop, the lower id wins.
 A guest only claims props that start moving within `CLAIM_RANGE` 200 of them; the host streams the rest.
 
 **Enemies.** Every game keeps its own copy, steered toward the host's position (`NPC_STEER` 56, teleported past
@@ -141,16 +144,33 @@ enemies. Guests pair theirs with it (by name, then nearest of the kind, then any
 
 **Triggers and outputs.** `IO_HOOKS` (world.lua:645-695) lists, per class, the outputs that get redirected.
 `localCause` decides whether the local player caused one (activator, or within `IO_RANGE` 220). Replays fire
-the matching input (`Press`/`Open`/`Close`/`Break`) or `FireOutput`. `trigger_once` is hooked only in `hookAll`.
-A remote `tg` fires `OnStartTouch` and `OnTrigger` with the local player as activator, then **kills** the trigger.
+the matching input (`Press`/`Open`/`Close`/`Break`) or `FireOutput`.
+- Upstream: `trigger_once` is hooked only in `hookAll`. A remote `tg` fires `OnStartTouch` and `OnTrigger` with
+  the local player as activator, then **kills** the trigger, wherever the player is.
+- **fork:** `hookTriggers()` also runs every 5 s (late triggers). A remote `tg` for a `trigger_once` is held in
+  `W.pendingTg` until the local player is within `TG_NEAR` 160 of its centre or `TG_PAD` 48 of its volume, then
+  fired (`checkPendingTriggers`, 4 Hz). It's dropped if the trigger fires locally first. Journal replays fire at
+  once. A remote `OnClose` of `func_door`/`func_door_rotating` isn't replayed.
 
 **Item categories:**
 - consumable prefixes (`item_hlvr_clip`, `crafting_currency`, `item_healthvial`, `item_hlvr_grenade`,
   `item_item_crate`, `item_hlvr_prop_ammobag`): picked up by one player, gone for everyone
 - personal (`item_hlvr_weapon*`, multitool, flashlight): never removed from other players
-- quest (battery, health station vial, reviver heart, keycard, vodka bottle model): copied to everyone through `us`
+- quest (battery, health station vial, reviver heart, keycard, vodka bottle model): copied to everyone through `us`.
+  Upstream sends `us` only from NoVR's useextra hook. **fork:** a VR grab sends it once per item (`markHeld`), and
+  the receiver puts its copy in front of the player unless it's held, parented, or it's a journal replay
 - pickups are detected by `scanItems`: an item that was within 220 units and disappears, reported only if it was
-  last seen within 160 units, checked at 4 Hz
+  last seen within 160 units, checked at 4 Hz. **fork:** an item the VR events say we grabbed is tracked with
+  `mine` (`trackTaken`) and reported when it goes, wherever it was
+
+**fork: VR held/pocket state.** `held(e)` = NoVR's `picked_up`, or attribute `amp_held` (1 hand, 2 pocket), or
+parented to the player, HMD or a hand. `amp_held` is set from `item_pickup`/`item_released`/
+`player_stored_item_in_itemholder`/`player_removed_item_from_itemholder`/`grabbity_glove_catch`. The entity is
+`physgun_pickup`'s from the same frame for grabs, the last released one for pocketing, else the nearest of the
+class (`HELD_FIND` 72, `POCKET_FIND` 140).
+
+**fork: debug log.** `-ampdebug` (or `amp_cfg debug 1`) prints `[AMPDBG]` lines: every world message out and in
+(with what it resolved to), every VR item event's fields, held marks, held-back triggers, quest copies.
 
 ## Session behaviors (Session.cs)
 - **Join:** the guest connects, the host sends a Challenge, the guest answers with Hello and its proof, and the
@@ -167,14 +187,17 @@ A remote `tg` fires `OnStartTouch` and `OnTrigger` with the local player as acti
   then the host autosaves.
 - **Autosave:** the host every `AutosaveMinutes` (5).
 - **Chat commands:** `/tp <p>`, `/tp <p> to <q>` (host only, except a guest moving themselves), `/stuck` (guest:
-  resync), `/checkpoint` (host: `load autosave` for everyone).
+  resync), `/checkpoint` (host: `load autosave` for everyone). **fork:** the launcher's buttons call the same code;
+  a guest's "Go to them" is sent to the host as `/tp <name>`.
+- **fork: LAN discovery:** see `Lan.cs` above. Guest join message rate limits (`Session.Limits`: World 120/s,
+  State 40/s) cap how far `-amplan` can raise send rates.
 - **VR guest of a NoVR host:** a NoVR save has no VR hands, so the guest gets `map <name>` plus the host's journal
   (SyncMap) instead of the save.
 
 ## Tuning constants that matter
-main.lua:51-57: `INTERP_MIN` 0.1, `INTERP_MAX` 0.35, `EXTRAP` 0.25, `TELEPORT_DIST` 260, `SEND_INTERVAL` 0.05,
-`HEARTBEAT` 0.5.
-world.lua:60-113: `SEND_RATE` 1/15, `PROP_INTERP` 0.12, `CLAIM_RANGE` 200, `NPC_POS_STEP` 24,
+main.lua: `INTERP_MIN` 0.1 (LAN 0.05), `INTERP_MAX` 0.35 (LAN 0.2), `INTERP_BASE` 0.06 (LAN 0.04), `EXTRAP` 0.25,
+`TELEPORT_DIST` 260, `SEND_INTERVAL` 0.05 (LAN 1/30), `HEARTBEAT` 0.5. LAN = launch option `-amplan`.
+world.lua: `SEND_RATE` 1/15 (LAN 1/20), `PROP_INTERP` 0.12 (LAN 0.09), `CLAIM_RANGE` 200, `NPC_POS_STEP` 24,
 `AUDIT_EVERY` 4, `ITEM_RADIUS` 220, `IO_RANGE_DEFAULT` 220, `IO_ECHO` 1.5, `IO_DUPLICATE` 3.
 Session timers: tick 1 s, world flush 15 ms.
 

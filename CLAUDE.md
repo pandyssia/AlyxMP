@@ -1,7 +1,13 @@
 # AlyxMP: co-op multiplayer mod for Half-Life: Alyx
 
-This is a local clone of github.com/Requiem-Software/AlyxMP (GPL-3.0, upstream author "Hiorac"), v0.6.2 at
-commit 8468542. Changes here are local; contribute upstream through PRs only if the user asks.
+This is **github.com/pandyssia/AlyxMP**, the user's fork for VR co-op development. It's based on
+github.com/Requiem-Software/AlyxMP (GPL-3.0, upstream author "Hiorac") v0.6.2, commit 8468542.
+- Remotes: `origin` = pandyssia/AlyxMP (push here), `upstream` = Requiem-Software/AlyxMP (read only; contribute
+  there through PRs only if the user asks).
+- Branch: `main`. Commit only when the user asks.
+- The fork shows its version as `0.6.2-vr` (`ModFiles.Label`); update checks still use `ModFiles.Version`.
+  The launcher's updater checks **this fork's** releases (`Updater.cs`), so an upstream release never replaces
+  the fork's fixes.
 
 ## Read first
 - `docs/agent/ARCHITECTURE.md`: data path, files, TCP protocol, `[AMP]` verbs, `amp_*` commands, world-sync
@@ -17,12 +23,14 @@ commit 8468542. Changes here are local; contribute upstream through PRs only if 
 - Problems they've seen: trapped behind scripted doors and sequences, health station working only for the host,
   pickup duplication that seems random, and wrist pockets that disappeared for good a few levels in.
 - They want: low latency on LAN (bandwidth isn't a concern), finding LAN games automatically, and launcher
-  buttons for resync and teleport (console commands can't be reached from VR).
+  buttons for resync and teleport (console commands can't be reached from VR). All three are built (LAN timing
+  behind `-amplan`); none has been tried in a real session yet.
+- They can't test alone (two people, two headsets). Their sessions are normal play with logging on.
 
 ## This machine
 - HL:Alyx: `D:\SteamLibrary\steamapps\common\Half-Life Alyx`. AlyxMP is installed there (launcher in `AlyxMP\`,
   Lua in `game\hlvr\scripts\vscripts\alyxmp\`, hook in `game\hlvr\cfg\skill_manifest.cfg`). The installed Lua
-  matches this repo except for line endings.
+  matches upstream v0.6.2, not this fork, until the user runs the fork's `dist\AlyxMP-Setup.exe`.
 - NoVR is **not** installed. The .NET 10 SDK (10.0.405) is installed at `C:\Program Files\dotnet`; a shell started
   before it was installed may need that folder added to PATH. `build.ps1` builds the launcher and installer (the
   launcher alone: `dotnet build src\Launcher\Launcher.csproj -c Release -o build\launcher`). Python 3.14 is
@@ -44,7 +52,9 @@ commit 8468542. Changes here are local; contribute upstream through PRs only if 
 - Check entity classes, outputs and event fields against the game's files (`devtools/vpkgrep.py`) rather than
   guessing.
 
-## Launch options the mod reads (Steam > HL:Alyx > Properties > Launch options)
+## Launch options the mod reads
+The launcher starts the game itself (`steam -applaunch`), so put them in `%APPDATA%\AlyxMP\settings.txt` as
+`extra=...` (the launcher passes that line on and logs the arguments it launched with).
 - `-ampdebug`: `[AMPDBG]` lines for everything the world sync does. Add `-condebug` to write the console to a file.
 - `-amplan`: LAN timing (see main.lua `LAN`, world.lua `LAN`).
 - `-novr` makes the mod treat the game as NoVR (`IS_VR` in main.lua), including the game's built-in fake-VR mode.
@@ -58,6 +68,11 @@ id 2, both VR) against a fake HL:Alyx engine, with a launcher-style relay. Run i
 `devtools\luatest\run.ps1` (creates the venv on first use) or
 `devtools\luatest\.venv\Scripts\python -I devtools\luatest\run_tests.py`. Known bugs from
 `docs/VR_IMPROVEMENT_PLAN.md` are written as `xfail` tests; when a fix makes one XPASS, remove its marker.
-C1, C2, C3 and H4 are fixed (see "Fix status" in the plan); none have known-bug markers left.
+C1, C2, C3 and H4 are fixed (see "Fix status" in the plan); none have known-bug markers left. 43 tests pass.
+`Session(cmdline=["-amplan"])` passes launch options to the fake games.
+
+Launcher changes can be checked here without the game: build, then load `build\launcher\AlyxMP.exe` by
+reflection in a PowerShell script to call `Lan`'s methods, or show `MainForm` off-screen and `DrawToBitmap`
+it to check the layout (don't let it reach `Shown` on screen: that starts the update check).
 This checks mod logic only: the fake engine is not the real one, so it never replaces the two-headset LAN session.
 How to write scenarios and what the fake stubs: `devtools/luatest/README.md`.

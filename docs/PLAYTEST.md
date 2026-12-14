@@ -5,20 +5,36 @@ noticing when they come up anyway. Afterwards, send the console logs from both P
 
 ## Before you start (both PCs)
 
-1. Install the updated mod scripts on **both** PCs. Each game protects its own hands and pockets, so both
-   need the new version.
-2. In Steam, right-click Half-Life: Alyx > Properties > Launch options, and add:
+1. Close the game and the launcher, then run this fork's `AlyxMP-Setup.exe` (build it with `build.ps1`; it lands
+   in `dist\`) and press **Install**. Both PCs need
+   it: each game protects its own hands and pockets. The launcher should then show **v0.6.2-vr**.
+2. Give the game the test options. The launcher starts the game itself, so put them in the launcher's
+   settings (close the launcher first, then run this in PowerShell):
 
-   ```
-   -ampdebug -condebug -amplan
+   ```powershell
+   $f = "$env:APPDATA\AlyxMP\settings.txt"; $l = @(Get-Content $f -ErrorAction SilentlyContinue | Where-Object { $_ -notlike 'extra=*' }) + 'extra=-ampdebug -condebug -amplan'; New-Item -Force -ItemType Directory (Split-Path $f) | Out-Null; Set-Content $f $l
    ```
 
    - `-ampdebug` logs everything the mod syncs.
    - `-condebug` writes the game's console to a file called `console.log`.
-   - `-amplan` turns on LAN timing (the other player shown closer to live). Leave it out of one session if
-     you want to compare.
+   - `-amplan` turns on LAN timing (the other player shown closer to live).
+
+   When you press Launch, the launcher's log shows the options it started the game with: check they're there.
 3. If your wrist pockets are currently broken, the **host** loads one of their own saves from before they
    disappeared, then the guest joins. Old saves keep the broken pockets.
+
+## A 10-minute check before playing
+
+1. **Host:** start the launcher, press **Start hosting**, then **Launch**.
+2. **Guest:** start the launcher. The host's game should appear under "Games on your network" within a few
+   seconds (if Windows Firewall asks, allow private networks). Double-click it, then Launch.
+   If it never appears, paste the host's address from their launcher into Address instead, and note that the
+   list didn't work.
+3. Once you're both in, pick the other player in the list and press **Go to them**. You should land next to them.
+4. Pocket test: put a health pen in a wrist pocket. The other player picks up their copy of the same pen. Yours
+   should stay in your pocket.
+
+Then play normally, watching for the moments below.
 
 ## Moments to watch for
 

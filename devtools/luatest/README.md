@@ -44,6 +44,8 @@ the launcher's C# validation, or timing on a real network.
   (the mod's `kd` path) but the entity stays valid (like a corpse).
 - **VR**: default. `GlobalSys:CommandLineCheck("-novr")` is false; `Game(novr=True)` / `Session(novr=True)` turns NoVR on
   (no HMD, hands, anchor). Hands are plain entities at `Game.hand(0|1)`.
+- **Launch options**: `Game(cmdline=[...])` / `Session(cmdline=["-amplan"])` make `CommandLineCheck` true for those
+  flags (set before the mod loads, like the real command line).
 - **Identity across games**: guest entity indexes start at 1000 (`index_base`), so indexes never accidentally match.
 
 ### Faithful vs stubbed
@@ -60,7 +62,7 @@ is an ordinary entity, `DoIncludeScript` always loads from the repo vscripts fol
 ## Harness (harness.py)
 - `Scenario().add(class, key=, name=, origin=, model=, **kv).place_player("host"|"guest", (x,y,z))`: entities spawned
   in both games BEFORE the mod loads, in the same order (like map entities; `World.Start` stamps them).
-- `Session(scenario, novr=False, hook=None, latency=0.0)`: builds host (id 1) and guest (id 2), loads `main.lua`
+- `Session(scenario, novr=False, hook=None, latency=0.0, cmdline=())`: builds host (id 1) and guest (id 2), loads `main.lua`
   (what `skill_manifest.cfg` does), steps until both say ready, then `apply_mp_config` (mirror of
   `Session.ApplyMpConfig`: `amp_cfg me/mp/role/id`, `amp_p`). `Session.step(n)`, `run(seconds)`.
 - Relay (`Session._collect`): each frame, `[AMP]w <payload>` from one game becomes `amp_w ~ <fromId> <payload>` in the
@@ -83,7 +85,9 @@ is an ordinary entity, `DoIncludeScript` always loads from the repo vscripts fol
 Check event fields and entity classes against the game files (`devtools/vpkgrep.py`), not memory.
 
 ## Known limitations
-- Item "held / pocketed" in VR is simulated with events (`item_pickup`, `player_stored_item_in_itemholder`) and optional
-  parenting to a hand; how the real game parents held items is unverified.
+- Item "held / pocketed" in VR is simulated with events (`physgun_pickup`, `item_pickup`, `item_released`,
+  `player_stored_item_in_itemholder`, `grabbity_glove_catch`) and optional parenting to a hand; how the real game
+  parents held items is unverified (see `docs/agent/VR_FACTS.md`).
+- The launcher (C#) isn't covered here. See CLAUDE.md for checking it by loading the built exe.
 - Timers: the mod's World scans use `Time()`; step size 1/30 s is coarser than a 90 Hz VR frame.
 - A fix that works here still needs the user's two-headset LAN session.

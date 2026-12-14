@@ -30,10 +30,11 @@ namespace AlyxMP
     /// </summary>
     static class Updater
     {
-        const string ReleasesApi = "https://api.github.com/repos/Requiem-Software/AlyxMP/releases?per_page=30";
+        // This fork's releases: the upstream ones (Requiem-Software/AlyxMP) would replace its VR fixes.
+        const string ReleasesApi = "https://api.github.com/repos/pandyssia/AlyxMP/releases?per_page=30";
         const string SetupAsset = "AlyxMP-Setup.exe";
         // setups only ever come from this repository's own release downloads
-        const string DownloadPrefix = "https://github.com/Requiem-Software/AlyxMP/releases/download/";
+        const string DownloadPrefix = "https://github.com/pandyssia/AlyxMP/releases/download/";
 
         public static Version Current => ParseVersion(ModFiles.Version);
 
