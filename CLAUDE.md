@@ -54,6 +54,26 @@ github.com/Requiem-Software/AlyxMP (GPL-3.0, upstream author "Hiorac") v0.6.2, c
 - Check entity classes, outputs and event fields against the game's files (`devtools/vpkgrep.py`) rather than
   guessing.
 
+## Releasing (none published yet)
+The launcher's updater (`Updater.cs`) reads pandyssia/AlyxMP's GitHub releases. It skips drafts and
+prereleases, parses the tag as a version, offers it only if it's newer than `ModFiles.Version`, and only
+installs an asset named exactly `AlyxMP-Setup.exe` downloaded from this repo (checked against GitHub's SHA-256
+digest). So to publish a fork release:
+1. Bump the version in all four places together: `ModFiles.Version` (src/Common/ModFiles.cs), `A.VERSION`
+   (main.lua), `<Version>` in src/Launcher/Launcher.csproj and src/Installer/Installer.csproj. A fork release
+   tagged `v0.6.2` would never be offered, since installs already report 0.6.2. `ModFiles.Label` adds `-vr`.
+2. `build.ps1`, then attach `dist\AlyxMP-Setup.exe` to a release tagged `v<version>` on pandyssia/AlyxMP.
+   `gh` isn't installed here, so the user creates the release on github.com (ask first: it's public).
+- Joining only checks the protocol (`Session.Proto`), not the mod version: players on different builds with the
+  same protocol can join each other, so bump `Proto`/`A.PROTO` when a change breaks compatibility.
+- Upstream's own releases are never offered (different repo), so the fork has to pull in upstream changes by
+  merging `upstream/main` itself.
+
+## Git notes
+- Write commit messages to a file in the scratchpad and use `git commit -F <file>`: piping a PowerShell
+  here-string to `git commit -F -` gets the text taken as pathspecs.
+- `git push` works here with the user's stored GitHub sign-in (Git Credential Manager).
+
 ## Launch options the mod reads
 The launcher starts the game itself (`steam -applaunch`), so put them in `%APPDATA%\AlyxMP\settings.txt` as
 `extra=...` (the launcher passes that line on and logs the arguments it launched with).
