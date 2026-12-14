@@ -153,6 +153,25 @@ python -I devtools/vpkgrep.py "<HLA>/game/hlvr/pak01_dir.vpk" get resource/game.
 Most map and model files are compiled (`*_c`). Text resources (`.gameevents`, `.txt` scripts, `.cfg`) extract as
 plain text. Use this to check entity classes, outputs and event fields instead of guessing.
 
+**Map entities** (what a door, button or crank is actually wired to): `devtools/ents.py` reads a map's compiled
+entity lumps straight from `<HLA>/game/hlvr/maps/<map>.vpk` (single-file VPKs) and prints every entity's class,
+name, origin, keyvalues and outputs:
+```
+python -I devtools/ents.py "<HLA>/game/hlvr/maps/a1_intro_world_2.vpk" locker
+```
+- Format: `maps/<map>/entities/*.vents_c` (one `default_ents` plus one lump per spawn template) is a resource whose
+  DATA block is binary KV3 v1 (`01 33 56 4B`, LZ4). Its root has `m_entityKeyValues[]`, each with
+  `m_keyValuesData` (a blob of MurmurHash2-keyed values, seed 0x31415926; names in `KNOWN_KEYS`, others print as
+  `#hash`) and `m_connections` (`m_outputName`, `m_targetName`, `m_inputName`, `m_overrideParam`, `m_flDelay`,
+  `m_nTimesToFire`).
+- Names print with the compiler's `[PR#]` prefab marker, in connections too. What the runtime name looks like
+  (with or without it) hasn't been checked: compare with `ent_find` or the debug log before matching names in Lua.
+- Brush volumes (triggers, clips) are models (`maps\<map>\entities\*.vmdl`): their size isn't in the keyvalues.
+- `devtools/scan_scripted.py <maps folder>` lists the moments that can shut out a second player; its output is
+  `docs/agent/SCRIPTED_MOMENTS.md`. All maps take a few minutes.
+- `func_physical_button` (Russell's lab) has its map connections on `OnIn`, not `OnPressed`. The mod hooks
+  `OnPressed` and replays `Press`; whether the button also fires `OnPressed` is unconfirmed (check the debug log).
+
 ## NoVR reference
 NoVR's script handling of uses and pickups: `https://raw.githubusercontent.com/HLANoVR/HLA-NoVR/main/game/hlvr/scripts/vscripts/useextra.lua`
 (~75 KB). Useful for VR because it lists the classes, models and named entities behind the game's story

@@ -793,6 +793,10 @@ local IO_INPUTS = {
 }
 for _, c in ipairs(CONSTRAINTS) do IO_INPUTS[c] = { OnBreak = "Break" } end
 local TRIGGERS = { trigger_once = true, trigger_multiple = true, trigger_look = true }
+-- remote door outputs that are never replayed (onOutput)
+local DOOR_CLASSES = { func_door = true, func_door_rotating = true, prop_door_rotating = true,
+    prop_door_rotating_physics = true }
+local DOOR_SHUT = { OnClose = true, OnFullyClosed = true }
 -- how close the local player must be for an interaction to count as theirs
 local IO_RANGE = { info_hlvr_toner_path = 900 }
 local IO_RANGE_DEFAULT = 220
@@ -1086,8 +1090,24 @@ local function onAnimMsg(from, ref, v, pos)
     st.driveUntil = nil
     st.remote = from
     st.lastRecv = now
+    st.lastRemoteV = v            -- (kept after the stream ends, for settleAnim)
     table.insert(st.snaps, { t = now, v = v, pos = pos })
     if #st.snaps > 20 then table.remove(st.snaps, 1) end
+end
+
+-- Another player finished working one: before its completion outputs run here, put ours where theirs
+-- ended and keep it there. The level usually locks one once it's done (a roller door's crank disables
+-- itself), and most cranks spring back when let go: ours would roll back to the start, the door it drives
+-- would drop shut, and the crank would then be locked with the door closed, leaving no way through
+-- (a2_pistol, a2_hideout, a2_drainage; devtools/scan_scripted.py lists them all).
+local function settleAnim(e)
+    local st = W.anims[e]
+    local v = st and st.lastRemoteV
+    if not v then return end
+    st.applied = nil
+    applyAnim(e, st, v, animPosition(e, v))
+    DoEntFireByInstanceHandle(e, "SetReturnToCompletionAmount", string.format("%.4f", v), 0, nil, nil)
+    dbg("%s finished by another player: ours settled at %.3f", e:GetName(), v)
 end
 
 -- another player finished working one (its completion output came in)
@@ -1105,20 +1125,23 @@ end
 -- A story trigger another player set off waits until the local player gets there: replayed wherever we
 -- stand, it would start the scene, close the door behind them and remove itself while we're still on the
 -- other side, with no way left to set it off (C3). Walking into it ourselves fires it the normal way.
-local TG_NEAR = 160           -- close enough to the trigger's middle...
-local TG_PAD = 48             -- ...or this close to its volume
+-- "There" means inside it: the level puts these just past the door they close (Russell's lab lockers 95
+-- units in, the glove room door 87), so firing it anywhere near would shut the door in front of us.
+-- devtools/scan_scripted.py lists every one in the campaign.
+local TG_PAD = 16             -- this close to its volume counts as in it
+local TG_NEAR = 40            -- without a volume to go by: this close to its middle
 
 local function nearTrigger(t, p)
     local o = t:GetOrigin()
     local at = p:GetOrigin()
-    if (t:GetCenter() - at):Length() < TG_NEAR then return true end
     local ok, mins, maxs = pcall(function() return t:GetBoundingMins(), t:GetBoundingMaxs() end)
-    if ok and mins and maxs then
+    if ok and mins and maxs and (maxs - mins):Length() > 1 then
         local lo, hi = o + mins, o + maxs
+        -- (the player's origin is at their feet: a trigger floating at chest height still counts)
         return at.x > lo.x - TG_PAD and at.x < hi.x + TG_PAD and at.y > lo.y - TG_PAD and at.y < hi.y + TG_PAD
-            and at.z > lo.z - TG_PAD - 72 and at.z < hi.z + TG_PAD
+            and at.z > lo.z - TG_PAD - 64 and at.z < hi.z + TG_PAD
     end
-    return false
+    return (t:GetCenter() - at):Length() < TG_NEAR
 end
 
 local function fireTrigger(t, ref, p)
@@ -1170,16 +1193,21 @@ local function onOutput(ref, output)
     local class = e:GetClassname()
     local allowed = IO_SET[class]
     if not allowed or not allowed[output] then return end
-    -- func_doors are the level's scripted doors (players open prop_doors by hand): the level closes them
-    -- behind whoever got through, and closing ours from here would shut out a player who isn't through yet.
-    -- Our own copy of the level closes ours when we get there (C3).
-    if output == "OnClose" and (class == "func_door" or class == "func_door_rotating") and not W.journal then return end
+    -- Another player can open a door for us, never shut one: the level closes doors behind whoever got
+    -- through (often with the player's hand nowhere near, so it counts as theirs), and closing ours from
+    -- here would shut out a player who isn't through yet. Our own copy of the level closes ours when we get
+    -- there (C3). A door closed by hand stays open here, which is harmless.
+    if DOOR_SHUT[output] and DOOR_CLASSES[class] and not W.journal then
+        dbg("not closing %s %s: only our own level shuts doors on us", class, ref)
+        return
+    end
     local id = ref .. " " .. output
     local now = Time()
     if not W.journal and now - (W.ioSeen[id] or -100) < IO_DUPLICATE then return end  -- already happened here
     W.ioSeen[id] = now
     W.ioQuiet[id] = now + IO_ECHO
     local p = Entities:GetLocalPlayer()
+    if class == "prop_animinteractable" and output:sub(1, 12) == "OnCompletion" and not W.journal then settleAnim(e) end
     local input = IO_INPUTS[class] and IO_INPUTS[class][output]
     if input then
         DoEntFireByInstanceHandle(e, input, "", 0, p, p)

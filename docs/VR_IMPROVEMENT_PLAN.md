@@ -75,6 +75,18 @@ that closes a door behind them, the other player's door closes too, on the wrong
 Because the trigger fires with the local player as activator, outputs aimed at `!activator` (teleports, scenes, speed
 changes) also act on the player who wasn't there.
 
+The user's examples, checked in the map data (`devtools/ents.py`; the full list is in
+`docs/agent/SCRIPTED_MOMENTS.md`: 36 such triggers and 25 one-shot interactables across the campaign):
+- Russell's lab entrance (a1_intro_world_2): a `func_physical_button` opens the lockers (`func_movelinear`);
+  `locker_close_trigger`, 95 units past them, closes them and enables `locker_clip`. Pressing the button again
+  reopens the lockers but leaves the clip on, so a player caught outside is stuck.
+- The gravity glove room (same map): Russell's scene opens `mover_door_entry`; an unnamed trigger 87 units inside
+  closes it and enables its clip.
+- Crank-driven roller doors (a2_pistol, a2_hideout, a2_drainage): the crank drives the door through its
+  `Position` output, springs back to 0 when let go (`returntocompletion`), and disables itself on completion. The
+  replayed completion disabled the other player's crank while their door, following a crank that had sprung
+  back, was shut (C3b).
+
 **C4. Quest items aren't copied in VR (issues 2 and 3).**
 Batteries, keycards, health vials and reviver hearts are left out of pickup and physics sync on purpose
 ([world.lua:393](../mod/game/hlvr/scripts/vscripts/alyxmp/world.lua#L393),
@@ -450,7 +462,8 @@ VR yet**:
 | Finding | What changed | Still to confirm in VR |
 |---|---|---|
 | C1, C2 | Items in a VR hand or wrist pocket are tracked from the game's events and from what they're attached to, and are never deleted, moved or frozen for another player. Pocketed items aren't streamed. | That the events name the item's class, and that the item is near the hands when they fire |
-| C3 | A story trigger another player set off waits until you get near it, then fires. The level's scripted doors (`func_door`) no longer close in your world because they closed in theirs. | That the "near" distance suits real triggers; that nothing important hangs on a trigger nobody else reaches |
+| C3 | A story trigger another player set off waits until you are **inside** it, then fires (first version: within 160 units, which still shut the door in your face: the map data puts these triggers 60-95 units past the door). A remote door close is never replayed, for any door class. | That nothing important hangs on a trigger nobody else reaches |
+| C3b (user report, map data) | Wheels and cranks finished by another player: yours is settled where theirs ended (completion value, `Position`, return-to-completion amount) before the level's completion outputs lock it. Before, the roller-door crank sprang back, the door dropped shut, and the crank was then disabled. | That `ent_fire_output <name> Position <v>` passes the value to what the wheel drives (the debug log shows "settled at") |
 | H4 | Triggers created after the level loads are hooked within 5 s | |
 | Phase 0 (Lua part) | A debug log: launch option `-ampdebug` (plus `-condebug` to write it to a file) | |
 | Phase 2 (part) | A shared item the game says you grabbed or glove-caught is tracked from then on. When it goes (backpack, used, thrown grenade exploding far away), the others lose their copy, wherever you were | That the item disappears from the world when it goes into the backpack |

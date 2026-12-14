@@ -52,7 +52,11 @@ github.com/Requiem-Software/AlyxMP (GPL-3.0, upstream author "Hiorac") v0.6.2, c
 - Keep NoVR working when changing shared paths (for example, keep the `picked_up` check alongside new VR checks).
 - Bump `A.PROTO` (main.lua) and `Session.Proto` together when the protocol changes.
 - Check entity classes, outputs and event fields against the game's files (`devtools/vpkgrep.py`) rather than
-  guessing.
+  guessing. For what a map's doors, buttons and triggers are wired to, `devtools/ents.py` dumps a map's entities
+  and outputs (see VR_FACTS.md "Map entities"); `docs/agent/SCRIPTED_MOMENTS.md` lists every trigger that closes
+  something behind a player and every interactable that locks itself once done.
+- The user's reports are examples, not the full list: fix the general cause and check the whole campaign
+  (the map data) for the same pattern.
 
 ## Releasing (none published yet)
 The launcher's updater (`Updater.cs`) reads pandyssia/AlyxMP's GitHub releases. It skips drafts and
@@ -95,7 +99,9 @@ id 2, both VR) against a fake HL:Alyx engine, with a launcher-style relay. Run i
 `devtools\luatest\run.ps1` (creates the venv on first use) or
 `devtools\luatest\.venv\Scripts\python -I devtools\luatest\run_tests.py`. Known bugs from
 `docs/VR_IMPROVEMENT_PLAN.md` are written as `xfail` tests; when a fix makes one XPASS, remove its marker.
-C1, C2, C3 and H4 are fixed (see "Fix status" in the plan); none have known-bug markers left. 43 tests pass.
+C1, C2, C3 and H4 are fixed (see "Fix status" in the plan); none have known-bug markers left. 46 tests pass.
+`Scenario.add(..., mins="x y z", maxs="x y z")` gives an entity a real volume (triggers); `russell_lab_session`
+in test_world.py is the lab entrance built from the map data.
 `Session(cmdline=["-amplan"])` passes launch options to the fake games.
 
 Launcher changes can be checked here without the game: build, then load `build\launcher\AlyxMP.exe` by

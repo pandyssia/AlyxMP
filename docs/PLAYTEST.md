@@ -52,8 +52,14 @@ Write down roughly when it happened (the chapter, or "just after the elevator"),
 
 **Scripted doors and sequences**
 - [ ] One player goes through a scripted door first. The other should see "<name> went on ahead - catch up to
-  them". When they reach the spot, does the sequence play for them, and are they let through?
-- [ ] Anyone trapped anywhere: where, and who went first?
+  them", and the door should stay open for them until they're through it themselves. Known spots:
+  - **Russell's lab entrance**: the host presses the button and goes in. The lockers should stay open for the
+    guest.
+  - **The gravity glove room**: one player goes in. The door should stay open for the other.
+  - **A crank-driven roller door** (chapters 2-3): one player cranks it open and goes in. The door should be
+    open for the other player too, without them cranking.
+- [ ] Anyone trapped anywhere: where, and who went first? If it happens, use **Go to them** to get through, and
+  note the spot.
 
 **Feel (with `-amplan`)**
 - [ ] Does the other player's movement look smooth, or jittery?

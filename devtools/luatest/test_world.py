@@ -243,6 +243,78 @@ def test_C3_scripted_door_close_is_not_replayed_but_open_is():
     assert s.errors() == {}
 
 
+def fired_inputs(game, e, name):
+    """Values of the inputs (DoEntFire...) that reached e, e.g. fired_inputs(g, wheel, 'SetCompletionValue')."""
+    out = []
+    for r in game.F.fired.values():
+        if game.same(r.ent, e) and r.input == name:
+            out.append(r.value)
+    return out
+
+
+def russell_lab_session():
+    """Russell's lab entrance (a1_intro_world_2): the lockers slide open, and a trigger_once 95 units past them
+    (64 wide) closes them and turns on a clip behind whoever walks in. The guest waits outside the lockers."""
+    sc = Scenario()
+    sc.add("trigger_once", key="trig", name="locker_close_trigger", origin=(-1836, 76, 144),
+           mins="-32 -48 -64", maxs="32 48 64")
+    sc.place_player("guest", (-1720, 76, 80))      # in front of the lockers, 116 units from the trigger's middle
+    return Session(sc)
+
+
+def test_C3_trigger_past_a_door_waits_until_the_player_is_inside_it():
+    s = russell_lab_session()
+    g_trig = s.guest.e("trig")
+    s.guest.record_output(g_trig, "OnTrigger")
+    s.host.fire_output(s.host.e("trig"), "OnTrigger")      # the host went in
+    s.run(2.0)
+    assert s.guest.outputs_fired(g_trig, "OnTrigger") == []   # the lockers stay open in front of the guest
+    s.guest.teleport_player((-1780, 76, 80))       # between the lockers: still not in the trigger
+    s.run(1.0)
+    assert s.guest.outputs_fired(g_trig, "OnTrigger") == []
+    s.guest.teleport_player((-1830, 76, 80))       # through, and in it
+    run_until(s, lambda: s.guest.outputs_fired(g_trig, "OnTrigger"))
+    assert len(s.guest.outputs_fired(g_trig, "OnTrigger")) == 1
+    assert s.errors() == {}
+
+
+def test_remote_hand_door_close_is_not_replayed():
+    """Another player can open a door for you, never shut one (prop_door_rotating: closed by input)."""
+    sc = Scenario().add("prop_door_rotating", key="door", name="apt_door", origin=(40, 0, 0))
+    s = Session(sc)
+    g_door = s.guest.e("door")
+    s.host.fire_output(s.host.e("door"), "OnOpen")
+    run_until(s, lambda: fired_inputs(s.guest, g_door, "Open"))
+    assert len(fired_inputs(s.guest, g_door, "Open")) == 1
+    s.run(4.0)
+    s.host.fire_output(s.host.e("door"), "OnClose")
+    s.run(1.0)
+    assert fired_inputs(s.guest, g_door, "Close") == []
+    assert s.errors() == {}
+
+
+def test_crank_finished_by_another_player_stays_where_they_left_it():
+    """a2_pistol's roller door: the crank drives the door through Position, springs back when let go, and
+    disables itself once completed. The guest's copy must end up fully turned, its Position sent, and stay
+    there, before the completion (which locks it) runs."""
+    sc = Scenario().add("prop_animinteractable", key="wheel", name="4464_135_interactive_wheel", origin=(30, 0, 0),
+                        model="models/interaction/anim_interact/hand_crank_wheel/hand_crank_wheel.vmdl")
+    s = Session(sc)
+    g_wheel = s.guest.e("wheel")
+    ref = s.guest.ref_of(g_wheel)
+    for v in (0.25, 0.5, 0.75, 1.0):
+        s.inject(2, 1, "ai %s %.4f %.4f" % (ref, v, v))
+        s.run(0.1)
+    s.run(0.5)
+    s.run(1.5)                                     # the stream ended: ours is anyone's again
+    s.inject(2, 1, "io %s OnCompletionA" % ref)
+    s.run(0.5)
+    assert "1.0000" in fired_inputs(s.guest, g_wheel, "SetCompletionValue")
+    assert fired_inputs(s.guest, g_wheel, "SetReturnToCompletionAmount") == ["1.0000"]
+    assert [c for c in s.guest.F.console.values() if "Position 1.0000" in c]
+    assert s.errors() == {}
+
+
 def test_debug_log_lines_when_switched_on():
     s = world_session()
     s.guest.exec("amp_cfg debug 1")

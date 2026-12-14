@@ -35,21 +35,29 @@ def entries(path):
                     full = (d.strip() + "/" if d.strip() not in ("", " ") else "") + n + "." + ext
                     yield full, arc, off, ln, predata, hdr + tree
 
+def read(vpk, arc, off, ln, pre, dataStart):
+    if arc == 0x7FFF:
+        with open(vpk, "rb") as f:
+            f.seek(dataStart + off); return pre + f.read(ln)
+    with open("%s_%03d.vpk" % (vpk[: -len("_dir.vpk")], arc), "rb") as f:
+        f.seek(off); return pre + f.read(ln)
+
+def read_matching(vpk, substr, suffix=""):
+    """(path, bytes) for every file whose path contains substr and ends with suffix."""
+    for full, arc, off, ln, pre, dataStart in entries(vpk):
+        if substr in full and full.endswith(suffix):
+            yield full, read(vpk, arc, off, ln, pre, dataStart)
+
 def main():
     vpk, cmd = sys.argv[1], sys.argv[2]
-    base = vpk[: -len("_dir.vpk")]
     for full, arc, off, ln, pre, dataStart in entries(vpk):
         if cmd == "list" and sys.argv[3] in full:
             print(full, ln + len(pre))
         elif cmd == "get" and full == sys.argv[3]:
-            if arc == 0x7FFF:
-                with open(vpk, "rb") as f:
-                    f.seek(dataStart + off); data = pre + f.read(ln)
-            else:
-                with open("%s_%03d.vpk" % (base, arc), "rb") as f:
-                    f.seek(off); data = pre + f.read(ln)
+            data = read(vpk, arc, off, ln, pre, dataStart)
             open(sys.argv[4], "wb").write(data)
             print("wrote", len(data))
             return
 
-main()
+if __name__ == "__main__":
+    main()

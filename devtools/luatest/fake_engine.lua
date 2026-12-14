@@ -139,6 +139,9 @@ local function newEnt(class, kv, meta)
         _cycle = 0, _scale = 1, _mass = 10,
     }, meta or E)
     if kv.angles then local a = parseVec(kv.angles) e._angles = QAngle(a.x, a.y, a.z) end
+    -- bounding box, relative to the origin like the engine's (a trigger's volume): kv mins/maxs, else 16x16x16
+    e._mins = kv.mins and parseVec(kv.mins) or vec(-8, -8, 0)
+    e._maxs = kv.maxs and parseVec(kv.maxs) or vec(8, 8, 16)
     if NPC_CLASSES[class] and class ~= "npc_bullseye" then e._health = tonumber(kv.health) or 100 end
     table.insert(F.ents, e)
     F.byIndex[idx] = e
@@ -173,8 +176,8 @@ function E:GetForwardVector() local f = axes(self._angles) return f end
 function E:GetRightVector() local _, r = axes(self._angles) return r end
 function E:GetUpVector() local _, _, u = axes(self._angles) return u end
 function E:GetCenter() return self._origin + self._center end
-function E:GetBoundingMins() return vec(-8, -8, 0) end
-function E:GetBoundingMaxs() return vec(8, 8, 16) end
+function E:GetBoundingMins() return vec(self._mins.x, self._mins.y, self._mins.z) end
+function E:GetBoundingMaxs() return vec(self._maxs.x, self._maxs.y, self._maxs.z) end
 function E:EyePosition() return self._origin + vec(0, 0, 64) end
 function E:EyeAngles() return self:GetAngles() end
 

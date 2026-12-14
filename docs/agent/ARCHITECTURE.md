@@ -52,6 +52,7 @@ Lua A.Emit(...) -> print "[AMP]<verb> ..."            main.lua:95
 | `src/Installer/*` | Installer that embeds the launcher and mod files. Upstream optionally downloads NoVR; **fork:** never does (no option), uninstall still offers to remove one that's there |
 | `build.ps1` | `dotnet build` launcher, then installer -> `dist/AlyxMP-Setup.exe`. Needs a .NET SDK that targets net48 (.NET 10 works) |
 | `devtools/luatest/`, `devtools/vpkgrep.py` | **fork:** offline two-game test harness for the Lua; VPK reader for the game's files |
+| `devtools/ents.py`, `devtools/scan_scripted.py` | **fork:** map entity dumper (compiled entity lumps: binary KV3 + LZ4, hashed keyvalues, outputs) and the scan behind `docs/agent/SCRIPTED_MOMENTS.md` |
 
 ## How the mod loads
 - The installer copies the Lua scripts to `<HLA>/game/hlvr/scripts/vscripts/alyxmp/` and appends
@@ -148,9 +149,14 @@ the matching input (`Press`/`Open`/`Close`/`Break`) or `FireOutput`.
 - Upstream: `trigger_once` is hooked only in `hookAll`. A remote `tg` fires `OnStartTouch` and `OnTrigger` with
   the local player as activator, then **kills** the trigger, wherever the player is.
 - **fork:** `hookTriggers()` also runs every 5 s (late triggers). A remote `tg` for a `trigger_once` is held in
-  `W.pendingTg` until the local player is within `TG_NEAR` 160 of its centre or `TG_PAD` 48 of its volume, then
-  fired (`checkPendingTriggers`, 4 Hz). It's dropped if the trigger fires locally first. Journal replays fire at
-  once. A remote `OnClose` of `func_door`/`func_door_rotating` isn't replayed.
+  `W.pendingTg` until the local player is inside its volume (`TG_PAD` 16; without a volume, `TG_NEAR` 40 of its
+  centre), then fired (`checkPendingTriggers`, 4 Hz). It's dropped if the trigger fires locally first. Journal
+  replays fire at once. Remote `OnClose`/`OnFullyClosed` of any door class (`DOOR_CLASSES`) isn't replayed:
+  another player can open a door for you, never shut one.
+- **fork:** a remote `OnCompletion*` of a `prop_animinteractable` first runs `settleAnim`: ours is set to the
+  sender's last streamed value (`st.lastRemoteV`), its `Position` fired, and `SetReturnToCompletionAmount` set so
+  it doesn't spring back, before the completion outputs (which often lock it) run.
+- Which triggers and interactables in the campaign this matters for: `docs/agent/SCRIPTED_MOMENTS.md`.
 
 **Item categories:**
 - consumable prefixes (`item_hlvr_clip`, `crafting_currency`, `item_healthvial`, `item_hlvr_grenade`,
