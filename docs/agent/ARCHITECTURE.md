@@ -1,0 +1,182 @@
+# AlyxMP architecture reference (for agents)
+
+Dense reference for working on the code. Verified against v0.6.2 (commit 8468542). Line numbers drift: grep
+the quoted symbol if a line doesn't match.
+
+## Model in one paragraph
+There is no engine netcode. Each player runs a full single-player Half-Life: Alyx. In-game Lua (VScript)
+reports local events by `print("[AMP]...")`. A C# WinForms launcher reads them through the game's
+VConsole2 TCP socket (127.0.0.1:29000), relays them over its own TCP protocol (port 27420, star topology
+through the host), and injects them into the other games as `amp_*` console commands. The host is the
+authority: it runs the enemies, decides level changes, and its `.sav` is the world guests load on join,
+death and resync.
+
+## Data path (one message)
+```
+Lua A.Emit(...) -> print "[AMP]<verb> ..."            main.lua:95
+  -> VConsole PRNT packet (text at body offset 28)     VConClient.cs:91-108
+  -> GameLink.OnLine -> HandleMod(verb)                GameLink.cs:101-212
+  -> Session (single worker thread, queued Actions)    Session.cs:52-57
+  -> Connection.Send(Msg, payload) TCP framed          Wire.cs:152-167
+  == network: guest -> host -> other guests ==
+  -> Session handler validates (Clean.*, rate limits, range checks)
+  -> game.Send("amp_<cmd> ...") -> VConsole CMND       VConClient.cs:124-152
+  -> Lua reg("amp_<cmd>") handler                      main.lua:1603-1613
+```
+- The game ignores CMND packets unless they carry the version from its AINF packet (VConClient.cs:87-90).
+- On connecting, VConsole replays its backlog. The client skips it until "End VConsole Buffered Messages", or
+  for the first 5 s.
+- World messages are batched: `QueueWorld`, flushed by a 15 ms timer or at 24 entries, one `amp_w` command
+  of at most 900 characters (Session.cs:1166-1189).
+
+## Files
+| File | Role |
+|---|---|
+| `mod/game/hlvr/scripts/vscripts/alyxmp/main.lua` (~98 KB) | Entry point; avatars ("puppets"), local state at 20 Hz, zones, HUD/menu (NoVR), console command handlers, game event listeners |
+| `.../alyxmp/world.lua` (~88 KB) | World sync: entity identity (refs), physics props, pickups, breakables, triggers/outputs, wheels and levers, enemies, audits |
+| `.../alyxmp/zones.lua` | Generated table of the level-change triggers players can walk into, per map (generator not in the public repo) |
+| `.../alyxmp/precache.lua` | Precache |
+| `mod/game/hlvr/models/alyxmp/avatar.vmdl_c`, `animgraphs/alyxmp_avatar.vanmgrph_c` | Compiled avatar rig and animation graph (sources not in the repo) |
+| `mod/game/hlvr/panorama/...alyxmp_nametag.*` | VR world-panel name tags |
+| `mod/game/alyxmp_glowhud/` | NoVR HUD restyle (packed into a VPK at install, mounted first in gameinfo.gi) |
+| `src/Launcher/Session.cs` (~65 KB) | Session state machine: host/guest, relay, validation, zones, level holds, save sync, chat commands |
+| `src/Launcher/Wire.cs` | `Msg` enum, framed `Connection`, `Clean` validators, `Bucket` rate limiter, `JoinProof` (HMAC join code), `PlayerState` |
+| `src/Launcher/GameLink.cs` | Parses `[AMP]` lines into events; launches the game (`-vconsole -vconport`, plus `-novr` flags for NoVR) |
+| `src/Launcher/VConClient.cs` | VConsole2 protocol client |
+| `src/Launcher/MainForm.cs` | WinForms UI: host/join, launch, resync, leave, player list, chat, log |
+| `src/Launcher/Lan.cs` | LAN discovery (local addition). Host broadcast once a second on UDP 27421: `AMPLAN1\tproto\tname\tmap\tplayers\tmax\tpw\tport\tcode`, sent to each adapter's broadcast address, 255.255.255.255 and loopback. The listener validates every field, uses the sender's IP, expires entries after 4 s, and keeps one entry per port+code (preferring an address on one of our subnets). Driven from `MainForm.RefreshLan` (500 ms refresh). |
+| `src/Launcher/Upnp.cs`, `Updater.cs`, `MenuKeys.cs`, `ChatOverlay.cs`, `GameOverlay.cs`, `HlaUi.cs`, `Settings.cs` | UPnP, self-update (GitHub SHA-256 check), NoVR ESC key hook, overlays, settings |
+| `src/Common/ModFiles.cs` | Everything written into the game folder (hooks, NoVR patches, HUD VPK, auto-reload weapon scripts) |
+| `src/Common/GamePaths.cs`, `Vpk.cs`, `Theme.cs` | Steam/HLA path discovery, VPK writer and reader, UI theme |
+| `src/Installer/*` | Installer that embeds the launcher and mod files; optionally downloads NoVR |
+| `build.ps1` | `dotnet build` launcher, then installer -> `dist/AlyxMP-Setup.exe`. Needs a .NET SDK that targets net48 |
+
+## How the mod loads
+- The installer copies the Lua scripts to `<HLA>/game/hlvr/scripts/vscripts/alyxmp/` and appends
+  `script_reload_code alyxmp/main` to `<HLA>/game/hlvr/cfg/skill_manifest.cfg`, which the engine runs on
+  every map load.
+- The launcher also runs `script_reload_code alyxmp/main` when it sees `Unknown command: amp_` (GameLink.cs:215-225).
+- main.lua runs again on every map load and every launcher attach. It tears down its old avatar entities and
+  game event listeners first (main.lua:192-266). Globals live in the `AMP` table (`A`), and `A.World` is world.lua's
+  module `W`.
+- Output hooks are global functions (`AMP_IO_<Output>`, `AMP_WorldTriggerFired`, `AMP_NpcSpawned`, ...),
+  because `RedirectOutput` takes a function name. Connections are saved with the game, so the functions are
+  defined up front (world.lua:796-799). Entities carry `amp_io`/`amp_ai`/`amp_spw`/`amp_ne` attributes so loads
+  don't stack hooks.
+- **Dev loop:** edit the repo Lua, copy it into the game folder above, then either change map or wait for the
+  launcher to reattach (`script_reload_code alyxmp/main` reloads it live).
+
+## TCP protocol (Wire.cs)
+Each frame is 1 byte `Msg`, a 4-byte little-endian length, then the payload. Fields are tab-separated UTF-8.
+Payloads are limited to 64 KB, except `SyncData`/`SyncMap` (48 MB) on a guest's link to its host only. A
+connection is dropped if more than 160 MB is queued for it.
+
+| Msg | Dir | Payload |
+|---|---|---|
+| 1 Hello | C>H | proto, modVersion, name, proof, gameBuild, novrVersion |
+| 2 Welcome / 3 Reject | H>C | yourId / reason |
+| 4 PlayerJoined / 5 PlayerLeft / 6 Roster | H>C | id, name / id / lines of id, name, map, ping |
+| 7 State | both | PlayerState wire (see below); H>C is prefixed with the id |
+| 8 Shot | both | weapon 0-3 |
+| 9 Zone / 10 ZoneStatus / 11 ZoneGo | | loading-zone gating |
+| 12 SyncRequest / 13 SyncData | C>H / H>C | reason, isVR / raw `.sav` bytes |
+| 14 Kill | | legacy (replaced by world `kd`) |
+| 15 Chat / 18 Notice | | text |
+| 16 Ping / 17 Pong | | token |
+| 19 World | both | world payload (below); H>C is prefixed with the sender's id |
+| 20 SyncMap | H>C | map, then journal lines (VR guest of a NoVR host) |
+| 21 Arrived / 22 Release | | level-change hold |
+| 23 Teleport | H>C | x y z yaw -> `amp_near` |
+| 24 Challenge | H>C | nonce; Hello's proof = HMAC-SHA256(code + "\n" + password, nonce + "\n" + proto) |
+| 25 SaveRequest | C>H | a guest asks the host to save |
+
+- `Session.Proto` must equal Lua `A.PROTO` (4); `hello` reports a mismatch.
+- `MaxPlayers` = 8. `DefaultPort` = 27420. Host is player id 1.
+- `PlayerState` wire: `map time x y z yaw pitch eyeh flags weapon`. Flags: 1 = VR, 4 = dead, 16 = reloading
+  (NoVR). Weapon: 0 none, 1 pistol, 2 shotgun, 3 SMG.
+- **Security invariant:** everything a peer sends becomes part of console commands in other games. Validate
+  and rebuild it with `Clean.*` and never forward raw text. Guest world messages go through `Clean.GuestWorld`
+  (only player-caused kinds, exact field counts, at most 400 damage) plus range checks from the guest's position
+  (`WorldRange`). Host-only kinds are `nh np ne na pa` (`Clean.HostOnlyWorld`).
+
+## `[AMP]` verbs (Lua -> launcher)
+`s` state · `hello proto ver map vr ready` · `ready map` · `z zone|-` · `f weapon` · `k ...` (legacy) ·
+`died` · `chl` / `going` (level change) · `err ...` · `menu 0|1` · `cfg key 0|1` · `act save|syncall|resync|stophost|leave`
+· `resync why` · `w <world payload>` · `tp x y z`.
+The launcher also parses engine lines: `Saving game to`, `ExecuteSave(`, `Restoring Save (`, `Loading map`,
+`CHANGE LEVEL`.
+
+## `amp_*` console commands (launcher -> Lua)
+`amp_cfg key value` (mp, role host|client, id, me, sw/sh screen size, settings switches) · `amp_p id name` ·
+`amp_rm id` · `amp_clear` · `amp_s id <state>` · `amp_f id weapon` · `amp_w ~ from kind args ~ ...` ·
+`amp_zs` · `amp_go zoneId` · `amp_k` (legacy) · `amp_msg secs text` · `amp_chat name text` · `amp_hold 0|1 names` ·
+`amp_near x y z yaw` · `amp_unload` · `amp_hello` · `amp_trigger` (NoVR fire alias) · `+amp_turn`/`-amp_turn`,
+`amp_carry_drop` (NoVR) · `amp_menu`, `amp_menu_click`/`unclick` (NoVR).
+Spaces inside text are sent as `_`. The console splits arguments at `:`, so payloads use `|`.
+
+## World sync (world.lua)
+**Identity ("ref").** Entity indexes differ between games, so entities are named by a stamp saved on the entity
+as attributes: `amp_h` (a hash of class|model) and `amp_x/y/z` (where the entity was first seen).
+- Refs look like `=name@x,y,z` (named entities), `hash@x,y,z`, or `hash#n@spawner_xyz` (the n-th enemy from a
+  spawner).
+- `resolve(ref, tol)` takes the closest match within `REF_TOLERANCE` 64 (`NPC_TOLERANCE` 200,
+  `SPAWN_TOLERANCE` 4). A guest that loaded the host's save inherits the host's stamps, which is why matching
+  works after a sync.
+
+**Message kinds** (header comment at world.lua:13-33):
+`p`/`pr` prop moving or at rest · `pg` item gone (picked up) · `bk` broke · `kd` enemy died · `tg` trigger fired ·
+`io ref Output` an interaction output · `us` used (NoVR useextra only) · `ai ref value pos` wheel or lever
+progress · `nh`/`np`/`ne` host enemy health/position/target · `nd` guest damage to an enemy · `sh` shot tracer ·
+`na` host audit of living enemies · `pa` host resting position of moved props · `J <msg>` journal catch-up.
+
+**Ownership.** Whoever's game moves a prop simulates it and streams it at 15 Hz (markers 30 Hz); the others call
+`DisableMotion()` and follow it, shown 120 ms behind. When two players move the same prop, the lower id wins.
+A guest only claims props that start moving within `CLAIM_RANGE` 200 of them; the host streams the rest.
+
+**Enemies.** Every game keeps its own copy, steered toward the host's position (`NPC_STEER` 56, teleported past
+`NPC_TELEPORT` 240), and only while the host's copy is in combat. Damage a guest deals is sent as `nd` and the
+host applies it from that guest's avatar bullseye. Every 4 s the host sends an audit (`na`) of its living
+enemies. Guests pair theirs with it (by name, then nearest of the kind, then any of the kind), remove ghosts
+(enemies only they have), and request a resync after 3 audits that list 3 or more enemies they can't pair.
+
+**Triggers and outputs.** `IO_HOOKS` (world.lua:645-695) lists, per class, the outputs that get redirected.
+`localCause` decides whether the local player caused one (activator, or within `IO_RANGE` 220). Replays fire
+the matching input (`Press`/`Open`/`Close`/`Break`) or `FireOutput`. `trigger_once` is hooked only in `hookAll`.
+A remote `tg` fires `OnStartTouch` and `OnTrigger` with the local player as activator, then **kills** the trigger.
+
+**Item categories:**
+- consumable prefixes (`item_hlvr_clip`, `crafting_currency`, `item_healthvial`, `item_hlvr_grenade`,
+  `item_item_crate`, `item_hlvr_prop_ammobag`): picked up by one player, gone for everyone
+- personal (`item_hlvr_weapon*`, multitool, flashlight): never removed from other players
+- quest (battery, health station vial, reviver heart, keycard, vodka bottle model): copied to everyone through `us`
+- pickups are detected by `scanItems`: an item that was within 220 units and disappears, reported only if it was
+  last seen within 160 units, checked at 4 Hz
+
+## Session behaviors (Session.cs)
+- **Join:** the guest connects, the host sends a Challenge, the guest answers with Hello and its proof, and the
+  host sends Welcome (the guest has `JoinSeconds` 6 to answer the challenge). Once the host is in a level, the
+  guest sends SyncRequest. The host runs `save amp_sync` and sends the `.sav`, which the guest writes to its own
+  save subfolder `amp_mp` (`save_set_subdirectory`) and loads with `load amp_sync`. On `ready` the guest runs
+  `amp_near` next to the host.
+- **Guest death:** a SyncRequest("died") 2.5 s later, so the guest **loads the host's save and takes on the host's
+  player state** (Session.cs:1035-1042).
+- **Host loads a save:** every guest is resynced (`OnLocalSaveLoaded`).
+- **Level change:** players must stand in the same zone. The host sends ZoneGo, and each game fires
+  `Enable` + `ChangeLevel` on the trigger with the player as activator. On arrival a game pauses itself
+  (`setpause` in VR, `host_timescale 0` in NoVR) until the host sends Release (or `HoldTimeout` 75 s passes),
+  then the host autosaves.
+- **Autosave:** the host every `AutosaveMinutes` (5).
+- **Chat commands:** `/tp <p>`, `/tp <p> to <q>` (host only, except a guest moving themselves), `/stuck` (guest:
+  resync), `/checkpoint` (host: `load autosave` for everyone).
+- **VR guest of a NoVR host:** a NoVR save has no VR hands, so the guest gets `map <name>` plus the host's journal
+  (SyncMap) instead of the save.
+
+## Tuning constants that matter
+main.lua:51-57: `INTERP_MIN` 0.1, `INTERP_MAX` 0.35, `EXTRAP` 0.25, `TELEPORT_DIST` 260, `SEND_INTERVAL` 0.05,
+`HEARTBEAT` 0.5.
+world.lua:60-113: `SEND_RATE` 1/15, `PROP_INTERP` 0.12, `CLAIM_RANGE` 200, `NPC_POS_STEP` 24,
+`AUDIT_EVERY` 4, `ITEM_RADIUS` 220, `IO_RANGE_DEFAULT` 220, `IO_ECHO` 1.5, `IO_DUPLICATE` 3.
+Session timers: tick 1 s, world flush 15 ms.
+
+## Not in the public repo
+`tools/` (zones extractor, avatar and animation sources, glow HUD builder) was removed in commit c5e1aee.

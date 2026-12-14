@@ -1,0 +1,157 @@
+# VR facts, known bugs and HL:Alyx game events (for agents)
+
+The mod was developed mainly for NoVR (mouse and keyboard). The user plays **both players in VR on LAN, with no
+NoVR**. Treat every NoVR-dependent path below as dead code in that setup. Plan and priorities:
+`docs/VR_IMPROVEMENT_PLAN.md`.
+
+## Telling VR and NoVR apart in code
+- Lua: `IS_VR = not GlobalSys:CommandLineCheck("-novr")` (main.lua:81), exposed as `A.isVR`.
+- Launcher: `GameLink.IsVR`, from the mod's `hello` reply. A remote player's `PlayerState` flag bit 1 means VR.
+- VR API used: `p:GetHMDAvatar()`, `hmd:GetVRHand(0|1)`, `p:GetHMDAnchor()` (moved along with the player on
+  teleport), `hmd:GetOrigin()/GetAngles()` for head pose.
+
+## NoVR-only dependencies (silently broken in VR)
+| Symbol | Where | Why it fails in VR |
+|---|---|---|
+| ~~`held(e)` reads `picked_up` attribute~~ | world.lua `held` | **Fixed (C1/C2):** now also checks the `amp_held` attribute (1 = hand, 2 = wrist pocket; set from VR item events, see "VR: what the local player holds" at the end of world.lua) and whether the item is parented to the player, the HMD or a hand |
+| `AMP_OnUseExtra` (`us` messages) | world.lua:1064-1083; hook line ModFiles.cs:23 | It lives in NoVR's `useextra.lua`, which only runs with NoVR |
+| Quest-item copies | world.lua:1098-1105 (inside `runUses`) | Only reached through `us` |
+| ~~`W.OnPickup` via `physgun_pickup`~~ | main.lua:1825, world.lua `W.OnPickup` | **Not NoVR-only after all:** AlyxLib relies on it firing in VR (with `entindex`) in the same frame as `item_pickup`. The held fix now uses it to name the exact entity. Unconfirmed: whether `W.OnPickup`'s own ownership claim then runs in VR too (check the debug log). |
+| Shot tracer (`W.LocalShot`) | main.lua:1314 `not IS_VR` | Skipped in VR |
+| `animCompleted`, `NOVR_DONE`, `NOVR_POSITION` | world.lua:871-1015 | Return early in VR, which is fine: the VR game fires `Position` itself |
+| Settings menu, HUD, chat overlay (Y), crosshair hint, `MenuKeys` | main.lua, launcher | NoVR-only UI; **a VR player has no in-headset UI for chat or commands** |
+
+## Confirmed bugs (from reading the code; not reproduced in a debugger)
+Bugs 1-4 are **fixed in the Lua and pass the fake-engine tests, but haven't been confirmed in VR yet.**
+- 1-2: the `item` field being the class name is confirmed by AlyxLib. The fix names the item the way AlyxLib
+  does: a grab is `physgun_pickup`'s entity from the same frame, and a pocketed item is the one just let go
+  of. When those don't fire, it falls back to the nearest item of that class within 72 units of a hand (140 for
+  pockets). Check in a real session that the debug log shows these firing as expected.
+- 3: a remote `trigger_once` is held in `W.pendingTg` until the local player is within 160 units of its middle
+  or 48 of its volume, then fired. Remote `OnClose` of `func_door`/`func_door_rotating` is no longer replayed.
+  Catch-up journal replays are still applied immediately.
+- 4: `hookTriggers()` runs at load and every 5 s.
+
+**Debug log:** add `-ampdebug` (and `-condebug`, to write the console to a file) to HL:Alyx's Steam launch
+options, or send `amp_cfg debug 1`. It prints `[AMPDBG]` lines: every world message sent (`out ...`) and
+received (`in <from> <kind> ... -> <class 'name' HELD|free at <dist>> | MISSING`), every VR item event with all
+its fields, held marks, and held-back triggers.
+
+1. **Items in a hand or wrist pocket get deleted.** The `pg` handler (world.lua:1849-1855) kills the item
+   unless `held(e)`, which is always false in VR. This is the likely cause of the user's wrist pockets
+   disappearing for good: the pocket points at a deleted entity, and that state is saved into the host's saves,
+   which spread to every player.
+2. **Held or pocketed items can be moved or frozen** by `onPropMsg` (world.lua:583-608) and `onPropAudit`
+   (world.lua:1701-1713). Only parented items are excluded (`propClass`, world.lua:391-394).
+3. **Remote trigger replay traps players.** `onTrigger` (world.lua:1017-1026) fires a trigger's outputs with the
+   local player as activator wherever they are, then kills a `trigger_once`. A door that closes behind the
+   player who set it off closes for the other player too, on the wrong side. Reported by the user.
+4. **Triggers created after load are never hooked.** `trigger_once` is only hooked in `hookAll`, and `hookSome`
+   only goes through `IO_HOOKS` classes.
+5. **Health stations aren't synced.** No station class is in `IO_HOOKS`. The user reports stations only work
+   for the host. The exact mechanism is unproven; the leading suspect is bug 6.
+6. **Guest death, join and resync load the host's save**, so the guest takes on the host's whole player state:
+   health, ammo, resin, upgrades, pockets, backpack (Session.cs:942-968, 1035-1042).
+7. **Pickups are detected by guessing from what disappeared nearby** (`scanItems`, world.lua:613-630). It misses
+   long glove pulls and pocketed items, and counts items that disappear for other reasons as picked up.
+   Duplicates look random as a result.
+8. **The host's game saves itself every time a guest joins, dies or resyncs**, which causes a hitch.
+
+## HL:Alyx VR game events (from `hlvr/pak01_dir.vpk:resource/game.gameevents`)
+Listen with `ListenToGameEvent(name, fn, nil)`. The mod's own `listen()` wrapper is at main.lua:1789.
+Events the mod uses today: `entity_killed`, `player_hurt`, `change_level_activated`, `weapon_switch`,
+`player_shoot_weapon`, `player_shoot`, `break_prop`, `break_breakable`, `physgun_pickup` (NoVR, and per AlyxLib
+also VR hand grabs).
+
+Unused events relevant to the plan, with their fields:
+| Event | Fields |
+|---|---|
+| `item_pickup` | userid, item (class), item_name, wasparentedto, vr_tip_attachment, otherhand_vr_tip_attachment, controller_type |
+| `item_released` | userid, item, item_name, vr_tip_attachment |
+| `item_attachment` | userid, item |
+| `grabbity_glove_pull` | userid, item, item_name, **entindex**, hand_is_primary, vr_tip_attachment, wasparentedto |
+| `grabbity_glove_catch` | userid, **entindex**, item, hand_is_primary, vr_tip_attachment |
+| `player_stored_item_in_itemholder` | userid, item, item_name (wrist pocket) |
+| `player_removed_item_from_itemholder` | userid, item, vr_tip_attachment |
+| `player_drop_ammo_in_backpack` | userid, ammotype |
+| `player_drop_resin_in_backpack` | userid |
+| `player_retrieved_backpack_clip` | userid |
+| `player_health_pen_used`, `player_armed_grenade` | userid |
+| `player_using_healthstation` | userid |
+| `health_station_open` | (none) |
+| `player_teleport_finish` | userid, positionX/Y/Z, map_name |
+| `player_gestured` | userid, item |
+| `player_covered_mouth`, `close_to_blindzombie` | userid (Jeff chapter) |
+| `player_grabbed_by_barnacle` / `player_released_by_barnacle` | userid |
+| `player_grabbed_ladder`, `player_continuous_mantle_finish`, `player_continuous_jump_finish` | userid |
+| `player_looking_at_wristhud` | userid (possible trigger for a VR wrist menu) |
+| `primary_hand_changed` | is_primary_left |
+| `movement_hand_changed`, `single_controller_mode_changed` | (not printed; extract the file to check) |
+| `save_game_loaded` | sub_directory |
+| `game_saved` | (none) |
+
+Notes:
+- Only the glove events carry `entindex`. For the others, find the entity of class `item` (and `item_name`, if
+  set) nearest the VR hand.
+- The full list has about 140 events; extract the file (below) to see all of them.
+- Other event files: `core/pak01_dir.vpk:resource/core.gameevents` (engine events).
+
+## Verified against outside sources (December 2026)
+
+**Valve's HL:Alyx Scripting API page**
+(developer.valvesoftware.com/wiki/Half-Life:_Alyx_Workshop_Tools/Scripting_API) lists every engine call the
+fixes use, with these signatures:
+- `GetBoundingMins()`/`GetBoundingMaxs()`: "centered on object", i.e. relative; add the origin, as `nearTrigger`
+  and the zone code do.
+- `GetMoveParent()`, `GetChildren()`, `GetCenter()` (absolute)
+- `SetParent(handle, attachmentName)`
+- `Attribute_Get/SetIntValue`
+- `FireOutput(outputName, activator, caller, args, delay)`
+- `RedirectOutput(output, functionName, entity)`
+- `Entities:FindAllByClassname`, `FindAllByClassnameWithin`, `FindByClassnameNearest(class, origin, radius)`,
+  `FindAllInSphere`, `GetLocalPlayer`
+- `ListenToGameEvent(name, fn, context)`, which the page notes takes event names from `core.gameevents`; `hlvr`
+  events like `item_pickup` are from `game.gameevents` and are used the same way by AlyxLib
+- `StopListeningToGameEvent`, `EntIndexToHScript`, `DoEntFireByInstanceHandle(target, action, value, delay,
+  activator, caller)`, `GlobalSys:CommandLineCheck`, `Convars:RegisterCommand(name, fn, help, flags)`
+- `GetHMDAvatar()`, `GetHMDAnchor()`, `CPropHMDAvatar:GetVRHand(0|1)`, `CPropVRHand:GetHandID()`,
+  `GetLiteralHandType()` and `GetHandAttachment()` (the attached weapon or tool, not a grabbed item)
+
+The page has **no method that returns a held or pocketed item**, and doesn't state the Lua version. The wiki
+refuses automated fetches (403); read it with the built-in browser.
+
+**AlyxLib** (github.com/FrostSource/alyxlib, the main community VR scripting library) settles the item events:
+- `data.item` is the **class name**.
+- Hand from `vr_tip_attachment`: 1 = primary, 2 = secondary.
+- `item_pickup`: the entity is taken from `physgun_pickup`'s `entindex` in the same frame, falling back to the
+  nearest match to the palm. Their docs: pickup/release are "typically accurate, but may have to be estimated
+  or not fire at all in some cases".
+- `player_stored_item_in_itemholder`: the item is the last one let go of. `player_removed_item_from_itemholder`
+  is inferred from what a hand then holds.
+- The wrist pocket holder is entity class `hlvr_hand_item_holder`, a child of the hand (or of the HMD avatar in
+  one-handed mode). AlyxLib parents its own wrist props to the glove `hlvr_prop_renderable_glove` at attachment
+  `item_holder_l`/`item_holder_r`.
+- Hand indexes: `GetVRHand(0)` = left, `GetVRHand(1)` = right. Primary hand: convar `hlvr_left_hand_primary`.
+- `player_drop_ammo_in_backpack.ammotype`: "Pistol" | "SMG1" | "Buckshot" | "AlyxGun"; some builds may spell it
+  `ammoType`.
+- Not covered by AlyxLib: whether the engine parents a held or pocketed item, and `grabbity_glove_catch` (its
+  `entindex` comes from `game.gameevents`).
+
+**`-condebug`** writes the console to `console.log` according to Valve's general launch-options page. No
+Alyx-specific confirmation was found, and the log's location hasn't been checked.
+
+## Reading game files
+`devtools/vpkgrep.py` (in this repo; `tools/` is gitignored upstream) reads VPK v2 directories with no
+dependencies:
+```
+python -I devtools/vpkgrep.py "<HLA>/game/hlvr/pak01_dir.vpk" list gameevents
+python -I devtools/vpkgrep.py "<HLA>/game/hlvr/pak01_dir.vpk" get resource/game.gameevents <outfile>
+```
+Most map and model files are compiled (`*_c`). Text resources (`.gameevents`, `.txt` scripts, `.cfg`) extract as
+plain text. Use this to check entity classes, outputs and event fields instead of guessing.
+
+## NoVR reference
+NoVR's script handling of uses and pickups: `https://raw.githubusercontent.com/HLANoVR/HLA-NoVR/main/game/hlvr/scripts/vscripts/useextra.lua`
+(~75 KB). Useful for VR because it lists the classes, models and named entities behind the game's story
+interactions. Examples: `item_health_station_charger`, `item_healthcharger_internals`, `item_healthcharger`
+(charges attribute), `item_hlvr_health_station_vial` (`bDrain` graph parameter), and `WristPockets_*` helpers.
