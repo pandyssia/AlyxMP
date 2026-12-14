@@ -36,6 +36,9 @@ commit 8468542. Changes here are local; contribute upstream through PRs only if 
   instead of claiming a fix works.
 - Keep the security invariant: peer data reaches other games' consoles only through `Clean.*` validation in
   `src/Launcher/Wire.cs`. Never forward raw text.
+- This build is VR-only at the surface: setup no longer offers to install NoVR, and the launcher has no NoVR or
+  Windowed checkbox and always starts the game in VR. The NoVR code underneath (Lua, ModFiles, Session) is
+  kept on purpose.
 - Keep NoVR working when changing shared paths (for example, keep the `picked_up` check alongside new VR checks).
 - Bump `A.PROTO` (main.lua) and `Session.Proto` together when the protocol changes.
 - Check entity classes, outputs and event fields against the game's files (`devtools/vpkgrep.py`) rather than

@@ -13,8 +13,8 @@ namespace AlyxMP
         readonly TextBox dirBox = Theme.TextBox();
         readonly Button browseButton = Theme.Button("Browse...");
         readonly Label dirStatus = Theme.Label("", Theme.UiBold);
-        readonly CheckBox novrCheck = Theme.Check("Install HLA NoVR - play with mouse && keyboard, no VR headset needed");
-        readonly Label novrNote = Theme.Label("", Theme.Ui, Theme.Muted);
+        // (this build is for VR: it never installs HLA NoVR, the no-headset mode; uninstall still offers to
+        // remove a NoVR that's there)
         readonly CheckBox shortcutCheck = Theme.Check("Create a desktop shortcut", true);
         readonly Button installButton = Theme.Button("INSTALL", true);
         readonly Button uninstallButton = Theme.Button("Uninstall");
@@ -53,27 +53,24 @@ namespace AlyxMP
             folder.Controls.AddRange(new Control[] { dirBox, browseButton, dirStatus });
             Controls.Add(folder);
 
-            var options = Theme.Section("Options", new Rectangle(20, 198, 600, 100));
-            novrCheck.Location = new Point(14, 28);
-            novrNote.Location = new Point(32, 50);
-            shortcutCheck.Location = new Point(14, 72);
-            options.Controls.AddRange(new Control[] { novrCheck, novrNote, shortcutCheck });
+            var options = Theme.Section("Options", new Rectangle(20, 198, 600, 56));
+            shortcutCheck.Location = new Point(14, 28);
+            options.Controls.Add(shortcutCheck);
             Controls.Add(options);
 
-            installButton.SetBounds(20, 310, 460, 44);
+            installButton.SetBounds(20, 266, 460, 44);
             installButton.Click += (s, e) => OnInstallClicked();
-            uninstallButton.SetBounds(490, 310, 130, 44);
+            uninstallButton.SetBounds(490, 266, 130, 44);
             uninstallButton.Click += (s, e) => OnUninstallClicked();
-            progress.SetBounds(20, 366, 600, 14);
-            progressLabel.Location = new Point(20, 384);
-            logBox.SetBounds(20, 404, 600, 82);
+            progress.SetBounds(20, 322, 600, 14);
+            progressLabel.Location = new Point(20, 340);
+            logBox.SetBounds(20, 360, 600, 82);
             Controls.AddRange(new Control[] { installButton, uninstallButton, progress, progressLabel, logBox });
 
-            Theme.ScaleLayout(this, new Size(640, 500));
+            Theme.ScaleLayout(this, new Size(640, 456));
 
             dirBox.Text = presetDir ?? GamePaths.FindHla() ?? "";
             CheckDir();
-            if (presetNoVR.HasValue) novrCheck.Checked = presetNoVR.Value;
             shortcutCheck.Checked = shortcut;
             // after "restart as administrator" setup carries on by itself
             if (autoInstall) Shown += (s, e) => OnInstallClicked();
@@ -89,22 +86,11 @@ namespace AlyxMP
             {
                 dirStatus.Text = $"Found Half-Life: Alyx (build {GamePaths.BuildId(dir)})" + (ModFiles.ModInstalled(dir) ? " - Alyx MP is already installed, Install updates it" : "");
                 dirStatus.ForeColor = Theme.Good;
-                if (ModFiles.NoVRInstalled(dir))
-                {
-                    novrNote.Text = $"NoVR is already installed (version {ModFiles.NoVRVersion(dir)}). Tick to update it to the latest version.";
-                    if (!busy && !installed) novrCheck.Checked = false;
-                }
-                else
-                {
-                    novrNote.Text = "Downloads about 140 MB from github.com/HLANoVR/HLA-NoVR (GPL-3.0, by the NoVR team). Alyx MP modifies it slightly.";
-                    if (!busy && !installed) novrCheck.Checked = true;
-                }
             }
             else
             {
                 dirStatus.Text = dir.Length == 0 ? "Pick the folder Half-Life: Alyx is installed in." : "That folder doesn't contain Half-Life: Alyx (it should contain a \"game\" folder).";
                 dirStatus.ForeColor = Theme.Bad;
-                novrNote.Text = "";
             }
             uninstallButton.Enabled = ok && !busy && (ModFiles.ModInstalled(dir) || Directory.Exists(ModFiles.LauncherDir(dir)));
             if (!installed) installButton.Enabled = ok && !busy;
@@ -130,7 +116,7 @@ namespace AlyxMP
                 try
                 {
                     Process.Start(new ProcessStartInfo(Application.ExecutablePath,
-                        $"--dir \"{dir}\" {(novrCheck.Checked ? "--novr" : "--no-novr")} {(shortcutCheck.Checked ? "" : "--no-shortcut")} --auto{(update ? " --update" : "")}") { Verb = "runas", UseShellExecute = true });
+                        $"--dir \"{dir}\" --no-novr {(shortcutCheck.Checked ? "" : "--no-shortcut")} --auto{(update ? " --update" : "")}") { Verb = "runas", UseShellExecute = true });
                     Close();
                 }
                 catch (Exception) { }
@@ -149,7 +135,7 @@ namespace AlyxMP
             }
             var dir = Dir;
             if (!GamePaths.IsValidHla(dir) || !EnsureWritable(dir)) return;
-            var opts = new InstallOptions { GameDir = dir, InstallNoVR = novrCheck.Checked, DesktopShortcut = shortcutCheck.Checked };
+            var opts = new InstallOptions { GameDir = dir, InstallNoVR = false, DesktopShortcut = shortcutCheck.Checked };
             Run(core => core.Install(opts, cancel.Token), ok =>
             {
                 if (!ok) return;
@@ -178,7 +164,7 @@ namespace AlyxMP
             busy = true;
             cancel = new CancellationTokenSource();
             installButton.Enabled = uninstallButton.Enabled = browseButton.Enabled = dirBox.Enabled = false;
-            novrCheck.Enabled = shortcutCheck.Enabled = false;
+            shortcutCheck.Enabled = false;
             var core = new InstallerCore();
             core.Log += msg => Ui(() => AddLog(msg, Theme.Text));
             core.Progress += (f, text) => Ui(() =>
@@ -200,7 +186,7 @@ namespace AlyxMP
                 {
                     busy = false;
                     browseButton.Enabled = dirBox.Enabled = true;
-                    novrCheck.Enabled = shortcutCheck.Enabled = true;
+                    shortcutCheck.Enabled = true;
                     CheckDir();
                     done(ok);
                 });

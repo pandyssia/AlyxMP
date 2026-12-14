@@ -32,8 +32,6 @@ namespace AlyxMP
         readonly TextBox joinBox = Theme.TextBox();
         readonly TextBox joinPwBox = Theme.TextBox();
         readonly Button joinButton = Theme.Button("JOIN", true);
-        readonly CheckBox novrCheck = Theme.Check("Play without a VR headset (NoVR: mouse && keyboard)");
-        readonly CheckBox windowedCheck = Theme.Check("Windowed");
         readonly Button launchButton = Theme.Button("LAUNCH HALF-LIFE: ALYX", true);
         readonly Button resyncButton = Theme.Button("RESYNC MY WORLD");
         readonly Button leaveButton = Theme.Button("LEAVE SESSION");
@@ -128,12 +126,6 @@ namespace AlyxMP
             AddLog($"Alyx MP {ModFiles.Label} - Half-Life: Alyx at {hla}", Theme.Muted);
             if (!ModFiles.ModInstalled(hla))
                 AddLog("The mod's game files are missing. Run AlyxMP-Setup.exe again.", Theme.Bad);
-            if (!ModFiles.NoVRInstalled(hla))
-            {
-                novrCheck.Checked = false;
-                novrCheck.Enabled = false;
-                novrCheck.Text = "Play without a VR headset (NoVR isn't installed)";
-            }
             RefreshState();
             Shown += (s, e) =>
             {
@@ -248,9 +240,9 @@ namespace AlyxMP
             Controls.Add(host);
 
             // join
-            var join = Theme.Section("Join a game", new Rectangle(20, 316, 410, 168));
+            var join = Theme.Section("Join a game", new Rectangle(20, 316, 410, 192));
             lanHint.Location = new Point(14, 28);
-            lanList.SetBounds(14, 46, 382, 50);
+            lanList.SetBounds(14, 46, 382, 74);
             lanList.BorderStyle = BorderStyle.None;
             lanList.BackColor = Theme.Field;
             lanList.ForeColor = Theme.Text;
@@ -262,35 +254,33 @@ namespace AlyxMP
             };
             lanList.DoubleClick += (s, e) => { if (lanList.SelectedItem is LanGame g) JoinLan(g); };
             var addrLabel = Theme.Label("Address");
-            addrLabel.Location = new Point(14, 107);
-            joinBox.SetBounds(80, 104, 316, 22);
+            addrLabel.Location = new Point(14, 131);
+            joinBox.SetBounds(80, 128, 316, 22);
             var jpwLabel = Theme.Label("Password");
-            jpwLabel.Location = new Point(14, 139);
-            joinPwBox.SetBounds(80, 136, 150, 22);
-            joinButton.SetBounds(246, 131, 150, 30);
+            jpwLabel.Location = new Point(14, 163);
+            joinPwBox.SetBounds(80, 160, 150, 22);
+            joinButton.SetBounds(246, 155, 150, 30);
             joinButton.Click += (s, e) => DoJoin();
             joinBox.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; DoJoin(); } };
             join.Controls.AddRange(new Control[] { lanHint, lanList, addrLabel, joinBox, jpwLabel, joinPwBox, joinButton });
             Controls.Add(join);
 
             // game
-            var gameBox = Theme.Section("Game", new Rectangle(20, 492, 410, 172));
-            novrCheck.Location = new Point(14, 32);
-            windowedCheck.Location = new Point(316, 32);
-            launchButton.SetBounds(14, 56, 382, 38);
+            var gameBox = Theme.Section("Game", new Rectangle(20, 516, 410, 148));
+            launchButton.SetBounds(14, 32, 382, 38);
             launchButton.Click += (s, e) => LaunchGame();
-            resyncButton.SetBounds(14, 102, 186, 30);
+            resyncButton.SetBounds(14, 78, 186, 30);
             resyncButton.Click += (s, e) => session.Resync();
-            leaveButton.SetBounds(210, 102, 186, 30);
+            leaveButton.SetBounds(210, 78, 186, 30);
             leaveButton.Click += (s, e) => LeaveSession();
             tips.SetToolTip(resyncButton, "Loads the host's latest save if your world got out of step (the host: sends it to everyone).");
-            bringAllButton.SetBounds(14, 138, 186, 26);
+            bringAllButton.SetBounds(14, 114, 186, 26);
             bringAllButton.Click += (s, e) => session.BringAll();
             tips.SetToolTip(bringAllButton, "Host: teleports everyone in your level next to you.");
-            checkpointButton.SetBounds(210, 138, 186, 26);
+            checkpointButton.SetBounds(210, 114, 186, 26);
             checkpointButton.Click += (s, e) => ConfirmCheckpoint();
             tips.SetToolTip(checkpointButton, "Host: everyone back to your last checkpoint (autosave).");
-            gameBox.Controls.AddRange(new Control[] { novrCheck, windowedCheck, launchButton, resyncButton, leaveButton, bringAllButton, checkpointButton });
+            gameBox.Controls.AddRange(new Control[] { launchButton, resyncButton, leaveButton, bringAllButton, checkpointButton });
             Controls.Add(gameBox);
 
             // players
@@ -374,8 +364,6 @@ namespace AlyxMP
             upnpCheck.Checked = settings.Upnp;
             lanCheck.Checked = settings.LanShow;
             joinBox.Text = settings.JoinAddress;
-            novrCheck.Checked = settings.NoVR;
-            windowedCheck.Checked = settings.Windowed;
         }
 
         void SaveSettings()
@@ -385,8 +373,6 @@ namespace AlyxMP
             settings.Upnp = upnpCheck.Checked;
             settings.LanShow = lanCheck.Checked;
             settings.JoinAddress = joinBox.Text.Trim();
-            if (novrCheck.Enabled) settings.NoVR = novrCheck.Checked;
-            settings.Windowed = windowedCheck.Checked;
             settings.Save();
         }
 
@@ -588,8 +574,7 @@ namespace AlyxMP
             var screen = Screen.PrimaryScreen.Bounds;
             var opts = new LaunchOptions
             {
-                NoVR = novrCheck.Enabled && novrCheck.Checked,
-                Windowed = windowedCheck.Checked,
+                NoVR = false,             // this build always starts the game in VR
                 Width = screen.Width,
                 Height = screen.Height,
                 VConPort = settings.VConPort,
