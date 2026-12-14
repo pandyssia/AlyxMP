@@ -4,7 +4,9 @@ This is **github.com/pandyssia/AlyxMP**, the user's fork for VR co-op developmen
 github.com/Requiem-Software/AlyxMP (GPL-3.0, upstream author "Hiorac") v0.6.2, commit 8468542.
 - Remotes: `origin` = pandyssia/AlyxMP (push here), `upstream` = Requiem-Software/AlyxMP (read only; contribute
   there through PRs only if the user asks).
-- Branch: `main`. Commit only when the user asks.
+- Branch: `main`. Commit only when the user asks. Commits are authored as
+  `pandyssia <pandyssia@users.noreply.github.com>` (the repo has no git identity configured: pass it with `-c`);
+  never put the user's real email in a commit.
 - The fork shows its version as `0.6.2-vr` (`ModFiles.Label`); update checks still use `ModFiles.Version`.
   The launcher's updater checks **this fork's** releases (`Updater.cs`), so an upstream release never replaces
   the fork's fixes.
