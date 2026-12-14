@@ -58,7 +58,10 @@ local QUEST_CLASSES = { item_hlvr_prop_battery = true, item_hlvr_health_station_
 local QUEST_MODELS = { ["models/props/misc/keycard_001.vmdl"] = true, ["models/props/distillery/bottle_vodka.vmdl"] = true }
 
 local SCAN_RADIUS = 1400
-local SEND_RATE = 1 / 15      -- moving objects
+local LAN = GlobalSys and GlobalSys:CommandLineCheck("-amplan") or false   -- (see main.lua)
+-- moving objects. (Not 30 on LAN: the host's launcher lets a guest send 120 world messages a second, and a
+-- guest knocking over a stack of boxes streams every one of them; raise Session.Limits first.)
+local SEND_RATE = LAN and 1 / 20 or 1 / 15
 local MARKER_RATE = 1 / 30    -- markers, so strokes come out the same on the other side
 local REST_TIME = 0.6         -- this long without moving = at rest
 local START_DIST = 6          -- an object has to leave its resting spot by this many units...
@@ -68,7 +71,7 @@ local DOOR_TURN = 0.05        -- doors don't jiggle; a slowly swinging door woul
 local STILL_DIST = 1.5        -- while moving, it's at rest once it stays this close to one spot...
 local STILL_TURN = 0.1        -- ...and one orientation (~6 degrees) for REST_TIME
 local HELD_RESEND = 0.5       -- something we hold still is re-sent this often so the others keep it in our hands
-local PROP_INTERP = 0.12      -- remote objects are shown this far behind their newest update
+local PROP_INTERP = LAN and 0.09 or 0.12   -- remote objects are shown this far behind their newest update
 local PROP_TIMEOUT = 2.5      -- give an object back to physics if its mover goes quiet
 local SETTLE_TIME = 1.5       -- after an object comes to rest here, ignore its settling wobble
 local ITEM_RADIUS = 220
@@ -116,7 +119,26 @@ local function f1(n) return string.format("%.1f", n) end
 local function myId() return tonumber(A.cfg.id or "0") or 0 end
 local function isHost() return A.cfg.role == "host" end
 local function active() return A.cfg.mp == "1" end
-local function send(...) A.Emit("w", ...) end
+-- Debug log (plan phase 0): every world message sent and received, what it found and what it did, as
+-- "[AMPDBG]" lines in the game console (the launcher ignores them). On with the launch option -ampdebug
+-- (add -condebug too, to have the game write its console to a file) or "amp_cfg debug 1".
+local DEBUG_CLI = GlobalSys and GlobalSys:CommandLineCheck("-ampdebug") or false
+local function debugging() return DEBUG_CLI or A.cfg.debug == "1" end
+local function dbg(fmt, ...)
+    if not debugging() then return end
+    local ok, line = pcall(string.format, fmt, ...)
+    print("[AMPDBG] " .. string.format("%.2f ", Time()) .. (ok and line or fmt))
+end
+W.Debug = dbg
+
+local function send(...)
+    if debugging() then
+        local parts = { ... }
+        for i = 1, #parts do parts[i] = tostring(parts[i]) end
+        dbg("out %s", table.concat(parts, " "))
+    end
+    A.Emit("w", ...)
+end
 
 local function angDiff(a, b)
     local d = (a - b) % 360
@@ -140,9 +162,46 @@ local function questItem(e)
     return QUEST_CLASSES[e:GetClassname()] or QUEST_MODELS[e:GetModelName() or ""] or false
 end
 
--- NoVR flags whatever the player is carrying
+-- What the local player is holding or keeping in a wrist pocket: never ours to delete, move or freeze for
+-- another player's message. NoVR flags what its player carries (picked_up). In VR the game only says so
+-- through events (item_pickup, grabbity_glove_catch, player_stored_item_in_itemholder... see the end of
+-- this file), so those mark the item with an attribute: it's saved with the game, so an item stays marked
+-- in a pocket across saves and loads. Anything hanging off the player, the headset or a hand counts too.
+local HELD_ATTR = "amp_held"
+local HELD_HAND, HELD_POCKET = 1, 2
+
+local function vrHands(p)
+    local hmd = p and p.GetHMDAvatar and p:GetHMDAvatar()
+    if not hmd then return nil, {} end
+    local hands = {}
+    for i = 0, 1 do
+        local ok, hand = pcall(function() return hmd:GetVRHand(i) end)
+        if ok and hand and IsValidEntity(hand) then table.insert(hands, hand) end
+    end
+    return hmd, hands
+end
+
+local function attachedToPlayer(e)
+    local p = Entities:GetLocalPlayer()
+    if not p then return false end
+    local hmd, hands = vrHands(p)
+    local par = e:GetMoveParent()
+    for _ = 1, 6 do
+        if not par then return false end
+        if par == p or (hmd and par == hmd) then return true end
+        for _, hand in ipairs(hands) do if par == hand then return true end end
+        par = par:GetMoveParent()
+    end
+    return false
+end
+
 local function held(e)
-    return e:Attribute_GetIntValue("picked_up", 0) == 1
+    return e:Attribute_GetIntValue("picked_up", 0) == 1 or e:Attribute_GetIntValue(HELD_ATTR, 0) ~= 0
+        or attachedToPlayer(e)
+end
+
+local function pocketed(e)
+    return e:Attribute_GetIntValue(HELD_ATTR, 0) == HELD_POCKET
 end
 
 -- reset on every load: handles from the previous level are dead
@@ -168,6 +227,7 @@ W.ioQuiet = {}
 W.ioSeen = {}
 W.useQuiet = {}
 W.useSeen = {}
+W.questSent = {}              -- refs of quest items we told the others we took (VR, markHeld): once each
 W.useQueue = {}
 W.journal = false
 W.lastJournalUse = 0
@@ -194,6 +254,7 @@ W.passes = 0                  -- background passes over every entity done since 
 W.fresh = setmetatable({}, { __mode = "k" })   -- enemies seen once, stamped the next time (see stampNewNpcs)
 W.lastResync = -1000
 W.journalWait = {}            -- catch-up entries waiting for their entity (see JOURNAL_WAIT)
+W.pendingTg = {}              -- ref -> a trigger another player set off, waiting for us to get there (onTrigger)
 
 ---------------------------------------------------------------------------------------------------
 -- identity
@@ -397,7 +458,7 @@ end
 -- (nailed boards, locked gates) report velocity and wobble a few degrees while staying put.
 -- Parented things (items a zombie carries, a clip in a gun) just follow their parent.
 local function checkProp(e, now, p)
-    if not IsValidEntity(e) or not propClass(e) then return end
+    if not IsValidEntity(e) or not propClass(e) or pocketed(e) then return end
     local st = W.props[e]
     local anchor = W.seen[e]
     if anchor and not st then
@@ -518,6 +579,11 @@ local function sendOwned(now)
             W.props[e] = nil
         elseif not st.owner and not st.remote and now > (st.quietUntil or 0) + 5 then
             W.props[e] = nil      -- nobody's moving it any more
+        elseif st.owner == myId() and not st.remote and pocketed(e) then
+            -- put away in a wrist pocket: it isn't anywhere in the world for the others to follow (what a
+            -- pocketed item means for their copy is the pickup sync's business), so stop streaming it
+            st.owner = nil
+            st.quietUntil = now
         elseif st.owner == myId() and not st.remote and now - (st.lastSend or -100) >= st.rate then
             local still = now - (st.lastMove or 0) > REST_TIME
             if still and held(e) then
@@ -614,7 +680,8 @@ local function scanItems(now, p)
     local here = p:GetOrigin()
     for e, it in pairs(W.items) do
         if not IsValidEntity(e) then
-            if not W.suppressItem[it.ref] and (it.pos - here):Length() < 160 then send("pg", it.ref) end
+            -- (one we know we took (trackTaken) counts wherever it was last seen: a glove pull, say)
+            if not W.suppressItem[it.ref] and (it.mine or (it.pos - here):Length() < 160) then send("pg", it.ref) end
             W.items[e] = nil
             W.suppressItem[it.ref] = nil
         else
@@ -627,6 +694,21 @@ local function scanItems(now, p)
             W.items[e] = { ref = refOf(e), pos = e:GetOrigin() }
         end
     end
+end
+
+-- VR: the game said the local player took this item (a grab or a glove catch). A shared one is tracked from
+-- now on even if the scan never saw it near us, so when it goes (into the backpack, used, eaten...) the
+-- others lose their copy too. Until then it stays theirs to see: it's only gone once it's gone here.
+local function trackTaken(e)
+    if not e or not IsValidEntity(e) then return end
+    local class = e:GetClassname()
+    if class:sub(1, 5) ~= "item_" or personalItem(class) or questItem(e) then return end
+    local it = W.items[e]
+    if not it then
+        it = { ref = refOf(e), pos = e:GetOrigin() }
+        W.items[e] = it
+    end
+    it.mine = true
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -760,6 +842,7 @@ function AMP_WorldTriggerFired(self, args)
     local p = Entities:GetLocalPlayer()
     if not p or not localCause(self, args, p) then return end
     local ref = refOf(self)
+    W.pendingTg[ref] = nil        -- (we got there ourselves)
     local id = "tg " .. ref
     local now = Time()
     if now < (W.ioQuiet[id] or 0) then return end
@@ -834,9 +917,8 @@ local function hookSome()
     end
 end
 
--- hook everything once per load, then pick up entities spawned later
-local function hookAll()
-    hookSpawners()
+-- story triggers: at load, and again every few seconds for the ones templates and scripts spawn later
+local function hookTriggers()
     for _, t in ipairs(Entities:FindAllByClassname("trigger_once")) do
         if not W.hooked[t] and t:Attribute_GetIntValue("amp_io", 0) == 0 then
             W.hooked[t] = true
@@ -844,6 +926,12 @@ local function hookAll()
             t:RedirectOutput("OnTrigger", "AMP_WorldTriggerFired", t)
         end
     end
+end
+
+-- hook everything once per load, then pick up entities spawned later
+local function hookAll()
+    hookSpawners()
+    hookTriggers()
     for class, outputs in pairs(IO_HOOKS) do
         for _, e in ipairs(Entities:FindAllByClassname(class)) do
             -- the flag is saved with the game along with the connections, so loads don't stack hooks
@@ -1014,15 +1102,66 @@ local function animCompleted(e)
     if f then f() end
 end
 
-local function onTrigger(ref)
-    local t = resolve(ref)
-    if not t or not TRIGGERS[t:GetClassname()] then return end
-    local p = Entities:GetLocalPlayer()
+-- A story trigger another player set off waits until the local player gets there: replayed wherever we
+-- stand, it would start the scene, close the door behind them and remove itself while we're still on the
+-- other side, with no way left to set it off (C3). Walking into it ourselves fires it the normal way.
+local TG_NEAR = 160           -- close enough to the trigger's middle...
+local TG_PAD = 48             -- ...or this close to its volume
+
+local function nearTrigger(t, p)
+    local o = t:GetOrigin()
+    local at = p:GetOrigin()
+    if (t:GetCenter() - at):Length() < TG_NEAR then return true end
+    local ok, mins, maxs = pcall(function() return t:GetBoundingMins(), t:GetBoundingMaxs() end)
+    if ok and mins and maxs then
+        local lo, hi = o + mins, o + maxs
+        return at.x > lo.x - TG_PAD and at.x < hi.x + TG_PAD and at.y > lo.y - TG_PAD and at.y < hi.y + TG_PAD
+            and at.z > lo.z - TG_PAD - 72 and at.z < hi.z + TG_PAD
+    end
+    return false
+end
+
+local function fireTrigger(t, ref, p)
     W.ioQuiet["tg " .. ref] = Time() + IO_ECHO
     t:FireOutput("OnStartTouch", p, t, nil, 0)
     t:FireOutput("OnTrigger", p, t, nil, 0)
     -- a trigger_once that fired remotely mustn't fire again when we walk through it
     if t:GetClassname() == "trigger_once" then DoEntFireByInstanceHandle(t, "Kill", "", 0.1, nil, nil) end
+end
+
+local function onTrigger(ref, from)
+    local t = resolve(ref)
+    if not t or not TRIGGERS[t:GetClassname()] then return end
+    local p = Entities:GetLocalPlayer()
+    if not p then return end
+    -- (a catch-up after loading the level: it all happened before we got here, so it happens now)
+    if W.journal or t:GetClassname() ~= "trigger_once" or nearTrigger(t, p) then
+        W.pendingTg[ref] = nil
+        fireTrigger(t, ref, p)
+        return
+    end
+    if not W.pendingTg[ref] then
+        dbg("trigger %s held back until we get there", ref)
+        W.pendingTg[ref] = { t = t, from = from, since = Time() }
+        local pp = A.puppets and A.puppets[from]
+        if A.Note and pp and pp.name then
+            A.Note((string.gsub(pp.name, "_", " ")) .. " went on ahead - catch up to them")
+        end
+    end
+end
+
+-- the held-back triggers: fired once we're there; dropped once they're gone (we walked through ours)
+local function checkPendingTriggers(p)
+    for ref, pend in pairs(W.pendingTg) do
+        local t = pend.t
+        if not IsValidEntity(t) then
+            W.pendingTg[ref] = nil
+        elseif nearTrigger(t, p) then
+            W.pendingTg[ref] = nil
+            dbg("trigger %s: we got there, firing it", ref)
+            fireTrigger(t, ref, p)
+        end
+    end
 end
 
 local function onOutput(ref, output)
@@ -1031,6 +1170,10 @@ local function onOutput(ref, output)
     local class = e:GetClassname()
     local allowed = IO_SET[class]
     if not allowed or not allowed[output] then return end
+    -- func_doors are the level's scripted doors (players open prop_doors by hand): the level closes them
+    -- behind whoever got through, and closing ours from here would shut out a player who isn't through yet.
+    -- Our own copy of the level closes ours when we get there (C3).
+    if output == "OnClose" and (class == "func_door" or class == "func_door_rotating") and not W.journal then return end
     local id = ref .. " " .. output
     local now = Time()
     if not W.journal and now - (W.ioSeen[id] or -100) < IO_DUPLICATE then return end  -- already happened here
@@ -1097,12 +1240,17 @@ local function runUses(now)
                     local p = Entities:GetLocalPlayer()
                     if A.isVR and (questItem(e) or e:GetClassname():sub(1, 16) == "item_hlvr_weapon") then
                         -- no wrist pockets (or NoVR's instant weapon pickup) in VR: put our copy right
-                        -- in front of us to grab
-                        local hmd = p:GetHMDAvatar()
-                        local eye = hmd and hmd:GetCenter() or p:EyePosition()
-                        local dir = (hmd or p):GetForwardVector()
-                        dir = Vector(dir.x, dir.y, 0):Normalized()
-                        e:SetAbsOrigin(eye + dir * 16 - Vector(0, 0, 16))
+                        -- in front of us to grab. Not one we hold or pocket, one already fitted into
+                        -- something (a battery in its socket), or on a catch-up: the level we just loaded
+                        -- already has every copy where the story left it.
+                        if not u.journal and not held(e) and not e:GetMoveParent() then
+                            local hmd = p:GetHMDAvatar()
+                            local eye = hmd and hmd:GetCenter() or p:EyePosition()
+                            local dir = (hmd or p):GetForwardVector()
+                            dir = Vector(dir.x, dir.y, 0):Normalized()
+                            e:SetAbsOrigin(eye + dir * 16 - Vector(0, 0, 16))
+                            dbg("quest copy %s put in front of us", u.ref)
+                        end
                     else
                         DoEntFireByInstanceHandle(e, "RunScriptFile", "useextra", 0, p, p)
                     end
@@ -1790,11 +1938,13 @@ function W.Tick(now, p)
     if now >= W.nextItems then
         W.nextItems = now + 0.25
         scanItems(now, p)
+        checkPendingTriggers(p)
     end
     hookSome()
     if now >= W.nextHook then
         W.nextHook = now + 5
         hookSpawners()
+        hookTriggers()
     end
     if isHost() then
         if now >= W.nextNpcSend then
@@ -1835,6 +1985,20 @@ function W.Receive(from, kind, a)
     end
     local ref = a[1]
     if not ref then return end
+    if debugging() and kind ~= "na" then
+        -- (look it up without leaving a cached match behind: the log mustn't change what happens)
+        local cached = W.refCache[ref]
+        local e = resolve(ref, NPC_TOLERANCE)
+        W.refCache[ref] = cached
+        local p = Entities:GetLocalPlayer()
+        local what = "MISSING"
+        if e then
+            what = string.format("%s '%s' %s at %.0f%s", e:GetClassname(), e:GetName(),
+                held(e) and "HELD" or "free", p and (e:GetCenter() - p:GetOrigin()):Length() or -1,
+                e:GetMoveParent() and " parented" or "")
+        end
+        dbg("in %d%s %s %s -> %s", from, W.journal and " J" or "", kind, table.concat(a, " "), what)
+    end
     -- enemy health / position / target are the host's to say (the host is player 1; the launcher checks
     -- this too)
     if (kind == "nh" or kind == "np" or kind == "ne" or kind == "na" or kind == "pa") and (isHost() or from ~= 1) then return end
@@ -1862,7 +2026,7 @@ function W.Receive(from, kind, a)
     elseif kind == "kd" then
         onKilled(ref, n(4) and Vector(n(2), n(3), n(4)) or nil)
     elseif kind == "tg" then
-        onTrigger(ref)
+        onTrigger(ref, from)
     elseif kind == "io" then
         if a[2] then onOutput(ref, a[2]) end
     elseif kind == "ai" then
@@ -1922,13 +2086,125 @@ end
 -- for tools and debugging
 W.RefOf, W.Resolve = refOf, resolve
 
---- a NoVR physics pickup: we're holding this object now, so we drive it
+--- a physics pickup (physgun_pickup: NoVR's, and in VR the hand's grab, which fires it with the exact
+--- entity in the same frame as item_pickup): we're holding this object now, so we drive it
 function W.OnPickup(idx)
     local e = EntIndexToHScript(idx)
+    if e and IsValidEntity(e) then W.lastGrab = { e = e, t = Time() } end
     if not e or not IsValidEntity(e) or not propClass(e) then return end
     local st = propState(e)
     if st.remote then releaseRemote(st) end
     st.owner = myId()
     st.lastMove = Time()
     st.lastSend = -100
+end
+
+---------------------------------------------------------------------------------------------------
+-- VR: what the local player holds and pockets (see held at the top). The game's events name the item's
+-- class (and targetname, if it has one), not the entity, except the gravity gloves' catch. As AlyxLib
+-- does (github.com/FrostSource/alyxlib, player/events.lua): a grab is the entity physgun_pickup named in
+-- the same frame; an item put in a wrist pocket is the one just let go of. Failing those, the one of that
+-- class nearest the hands, among those in the state the event moves it from.
+
+local HELD_FIND = 72          -- an item a hand just took is about this close to it
+local POCKET_FIND = 140       -- an item just put in (or taken out of) a wrist pocket: near the hands or body
+
+local function nearestItem(class, name, from, radius)
+    local p = Entities:GetLocalPlayer()
+    if not p or not class or class == "" then return nil end
+    local _, hands = vrHands(p)
+    local spots = {}
+    for _, hand in ipairs(hands) do table.insert(spots, hand:GetOrigin()) end
+    if #spots == 0 then table.insert(spots, p:EyePosition()) end
+    table.insert(spots, p:GetCenter())
+    local best, bestD = nil, radius
+    for _, e in ipairs(Entities:FindAllByClassname(class)) do
+        local mark = e:Attribute_GetIntValue(HELD_ATTR, 0)
+        if (name == nil or name == "" or e:GetName() == name) and (from == nil or from[mark]) then
+            for _, at in ipairs(spots) do
+                local d = (e:GetCenter() - at):Length()
+                if d < bestD then best, bestD = e, d end
+            end
+        end
+    end
+    return best
+end
+
+local function markHeld(e, how)
+    if not e or not IsValidEntity(e) then
+        dbg("held: no item found to mark %d", how)
+        return
+    end
+    dbg("held: %s '%s' -> %d", e:GetClassname(), e:GetName(), how)
+    e:Attribute_SetIntValue(HELD_ATTR, how)
+    if how ~= 0 then
+        -- someone else's stream may have had it frozen in our world: it's ours now
+        local st = W.props[e]
+        if st and st.remote then releaseRemote(st) end
+    end
+    if how == HELD_HAND and active() then
+        trackTaken(e)
+        -- a quest item (battery, keycard, vial...): the others get their own copy, put in front of them
+        -- (what NoVR's use hook does for its players, which never runs in VR)
+        if questItem(e) then
+            local ref = refOf(e)
+            if not W.questSent[ref] then
+                W.questSent[ref] = true
+                W.useSeen[ref] = Time()
+                send("us", ref)
+            end
+        end
+    end
+end
+
+local FROM_FREE = { [0] = true }
+local FROM_HAND = { [HELD_HAND] = true }
+local FROM_POCKET = { [HELD_POCKET] = true }
+local FROM_HAND_OR_FREE = { [0] = true, [HELD_HAND] = true }
+
+local function onVrItemEvent(event, info)
+    if A.World ~= W or not info then return end
+    if debugging() then
+        local fields = {}
+        for k, v in pairs(info) do table.insert(fields, tostring(k) .. "=" .. tostring(v)) end
+        table.sort(fields)
+        dbg("event %s %s", event, table.concat(fields, " "))
+    end
+    local now = Time()
+    local function recent(r)
+        return r and IsValidEntity(r.e) and now - r.t < 0.1 and (not info.item or r.e:GetClassname() == info.item) and r.e or nil
+    end
+    if event == "grabbity_glove_catch" then
+        markHeld(info.entindex and EntIndexToHScript(info.entindex), HELD_HAND)
+    elseif event == "item_pickup" then
+        markHeld(recent(W.lastGrab)
+            or nearestItem(info.item, info.item_name, FROM_FREE, HELD_FIND)
+            or nearestItem(info.item, info.item_name, FROM_POCKET, POCKET_FIND), HELD_HAND)
+    elseif event == "item_released" then
+        -- (only one that was in a hand: one that went into a pocket stays marked as pocketed)
+        local e = nearestItem(info.item, info.item_name, FROM_HAND, POCKET_FIND)
+        if e then
+            markHeld(e, 0)
+            W.lastRelease = { e = e, t = now }
+        end
+    elseif event == "player_stored_item_in_itemholder" then
+        markHeld(recent(W.lastRelease)
+            or nearestItem(info.item, info.item_name, FROM_HAND_OR_FREE, POCKET_FIND), HELD_POCKET)
+    elseif event == "player_removed_item_from_itemholder" then
+        markHeld(nearestItem(info.item, nil, FROM_POCKET, POCKET_FIND), HELD_HAND)
+    end
+end
+W.OnVrItemEvent = onVrItemEvent
+
+-- game event listeners are global to the game and survive a reload of this file: main.lua stops the ones
+-- in A.listeners before including us again, so register ours there
+for _, event in ipairs({ "item_pickup", "item_released", "grabbity_glove_catch", "player_stored_item_in_itemholder",
+    "player_removed_item_from_itemholder" }) do
+    local id = ListenToGameEvent(event, function(info)
+        if AMP and AMP.World and AMP.World.OnVrItemEvent then
+            local ok, err = pcall(AMP.World.OnVrItemEvent, event, info)
+            if not ok then A.Emit("err", "held", tostring(err)) end
+        end
+    end, nil)
+    if A.listeners then table.insert(A.listeners, id) end
 end

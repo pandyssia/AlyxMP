@@ -48,13 +48,17 @@ local G = { OFF = 0, DRAW = 1, LOW = 2, RAISE = 3, AIM = 4, LOWER = 5, RELOAD = 
 }
 G.LEN = { [G.DRAW] = 0.70, [G.RAISE] = 0.20, [G.LOWER] = 0.36, [G.RELOAD] = 1.50, [G.HOLSTER] = 0.78 }
 
-local INTERP_MIN = 0.1      -- remote players are rendered this far behind their newest snapshot,
-local INTERP_MAX = 0.35     -- more when their packets arrive unevenly
+-- LAN mode (launch option -amplan): on a home network packets take ~1 ms and arrive evenly, so the others
+-- are sent twice as often and shown much closer to live; bandwidth is no concern there
+local LAN = GlobalSys:CommandLineCheck("-amplan")
+local INTERP_MIN = LAN and 0.05 or 0.1    -- remote players are rendered this far behind their newest snapshot,
+local INTERP_MAX = LAN and 0.2 or 0.35    -- more when their packets arrive unevenly
+local INTERP_BASE = LAN and 0.04 or 0.06  -- (+ 3x their typical lateness)
 local EXTRAP = 0.25         -- how long we keep moving a player whose packets are late
 local SMOOTH_POS = 0.045    -- time constants of the final position/yaw smoothing (s)
 local SMOOTH_YAW = 0.06
 local TELEPORT_DIST = 260   -- bigger jumps than this between snapshots aren't interpolated
-local SEND_INTERVAL = 0.05  -- 20 Hz state updates
+local SEND_INTERVAL = LAN and 1 / 30 or 0.05  -- 20 Hz state updates (30 on LAN)
 local HEARTBEAT = 0.5       -- resend state at least this often while standing still
 local AIM_HOLD = 1.2        -- keep the gun raised this long after a shot
 local ARM_TIME = 0.35       -- taking the SMG out / putting it away
@@ -1048,7 +1052,7 @@ local function addSnapshot(id, map, st, pos, yaw, pitch, eyeh, flags, weapon)
     end
     -- jitter = how much later than the fastest packet things typically arrive
     pp.jitter = (pp.jitter or 0.01) * 0.95 + math.max(0, off - pp.off) * 0.05
-    pp.interp = math.max(INTERP_MIN, math.min(INTERP_MAX, 0.06 + pp.jitter * 3))
+    pp.interp = math.max(INTERP_MIN, math.min(INTERP_MAX, INTERP_BASE + pp.jitter * 3))
 
     local s = { st = st, pos = pos, yaw = yaw, pitch = pitch, eyeh = eyeh, flags = flags, weapon = weapon, vel = Vector(0, 0, 0) }
     if last then
