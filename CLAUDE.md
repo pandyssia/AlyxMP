@@ -35,8 +35,9 @@ github.com/Requiem-Software/AlyxMP (GPL-3.0, upstream author "Hiorac") v0.6.2, c
 - They want: low latency on LAN (bandwidth isn't a concern), finding LAN games automatically, and launcher
   buttons for resync and teleport (console commands can't be reached from VR). All three are built (LAN timing
   switched on automatically from the measured ping: the launcher's LAN: Auto/On/Off button), plus Debug log /
-  Save logs for their sessions. None of it has been
-  tried in a real session yet.
+  Save logs for their sessions. First two-headset session: 2026-12-14 (plan, "First two-headset session"):
+  LAN list, auto LAN, Debug log/Save logs, batteries, puzzles and stations worked; Go to them (paused by the
+  dashboard) and floating crates were fixed after it, untested.
 - They can't test alone (two people, two headsets). Their sessions are normal play with logging on.
 
 ## This machine
@@ -97,7 +98,7 @@ Anything else goes in `%APPDATA%\AlyxMP\settings.txt` as `extra=...`; on load, `
 are moved into the checkbox, and `-amplan` becomes LAN mode On.
 - `-ampdebug -condebug` (**Debug log**): `[AMPDBG]` lines for everything the world sync does; `-condebug` writes
   the console to `console.log`. **Save logs** (`MainForm.SaveLogs`) copies the newest `console.log` under the game
-  folder (`FindConsoleLog`; its exact location is still unconfirmed) and the launcher's log to
+  folder (`FindConsoleLog`; confirmed: `game\hlvr\console.log`, appended across launches) and the launcher's log to
   `Desktop\AlyxMP logs\<date>_<host|guest>_<name>\`.
 - **LAN mode** is not a launch option any more: the launcher switches LAN timing in the running game with
   `amp_cfg lan 1/0` (main.lua `timing()`, world.lua `propTiming()`). The Game box's **LAN: Auto/On/Off** button
@@ -115,7 +116,7 @@ id 2, both VR) against a fake HL:Alyx engine, with a launcher-style relay. Run i
 `devtools\luatest\run.ps1` (creates the venv on first use) or
 `devtools\luatest\.venv\Scripts\python -I devtools\luatest\run_tests.py`. Known bugs from
 `docs/VR_IMPROVEMENT_PLAN.md` are written as `xfail` tests; when a fix makes one XPASS, remove its marker.
-C1, C2, C3 and H4 are fixed (see "Fix status" in the plan); none have known-bug markers left. 66 tests pass.
+C1, C2, C3 and H4 are fixed (see "Fix status" in the plan); none have known-bug markers left. 70 tests pass.
 world.lua's main chunk is at Lua 5.1's 200-locals limit: put new helpers in a table (`HK`, `W`), not new
 top-level locals.
 `Scenario.add(..., mins="x y z", maxs="x y z")` gives an entity a real volume (triggers); `russell_lab_session`

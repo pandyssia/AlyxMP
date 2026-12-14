@@ -452,8 +452,19 @@ local function still(e)
     if SetPhysAngularVelocity then pcall(SetPhysAngularVelocity, e, Vector(0, 0, 0)) end
 end
 
+-- put it down where we were told, and let physics have it again. A physics object moved while asleep can stay
+-- asleep where it was put, in mid-air if what it rests on over there isn't under it here (crates and barrels
+-- seen floating on the guest, first session): a tiny push wakes it, so it falls onto whatever is really there.
+function W.settle(e)
+    still(e)
+    if e.ApplyAbsVelocityImpulse then pcall(e.ApplyAbsVelocityImpulse, e, Vector(0, 0, -1)) end
+end
+
 local function releaseRemote(st)
-    if st.frozen and IsValidEntity(st.e) then st.e:EnableMotion() end
+    if st.frozen and IsValidEntity(st.e) then
+        st.e:EnableMotion()
+        W.settle(st.e)
+    end
     st.frozen = false
     st.remote = nil
     st.owner = nil
@@ -681,7 +692,8 @@ local function onPropMsg(from, ref, rest, x, y, z, ax, ay, az)
         releaseRemote(st)
         e:SetAbsOrigin(pos)
         e:SetAngles(ax, ay, az)
-        still(e)
+        W.settle(e)
+        if W.auditTries then W.auditTries[e] = nil end   -- (moved for real: audits may put it right again)
         st.owner = nil
         st.quietUntil = Time() + SETTLE_TIME
         if isHost() then W.moved[ref] = e end
@@ -2008,9 +2020,23 @@ local function onPropAudit(ref, pos, ax, ay, az)
     local a = e:GetAngles()
     if (e:GetOrigin() - pos):Length() < 12 and math.abs(angDiff(a.x, ax)) < 15 and math.abs(angDiff(a.y, ay)) < 15
         and math.abs(angDiff(a.z, az)) < 15 then return end
+    -- Once put right, it's woken and falls onto whatever is under it here. If what it rests on over there
+    -- isn't here, it ends up somewhere else again and the next audit would lift it back up: it would keep
+    -- popping up and dropping. A few tries, then it's left where physics puts it.
+    W.auditTries = W.auditTries or {}
+    local tries = (W.auditTries[e] or 0) + 1
+    W.auditTries[e] = tries
+    local was = e:GetOrigin()
+    if tries > 3 then
+        if tries == 4 then dbg("audit: %s keeps ending up elsewhere here: left where it is", ref) end
+        return
+    end
+    dbg("audit: %s %s '%s' was at %.0f,%.0f,%.0f, put at %.0f,%.0f,%.0f", ref, e:GetClassname(), e:GetName(),
+        was.x, was.y, was.z, pos.x, pos.y, pos.z)
     e:SetAbsOrigin(pos)
     e:SetAngles(ax, ay, az)
-    still(e)
+    W.settle(e)
+    propState(e).quietUntil = Time() + SETTLE_TIME
     W.seen[e] = pose(e)
 end
 

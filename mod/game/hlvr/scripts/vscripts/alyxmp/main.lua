@@ -1328,6 +1328,38 @@ local function vrGunAim(p)
             return gun:GetCenter(), gun:GetForwardVector()
         end
     end
+    -- The hand didn't report a gun (first session: 7 of 8 shots sent no tracer, the hands reporting the
+    -- multitool). Use the nearest gun to our hands instead.
+    local best, bestD = nil, 80
+    for _, cls in ipairs({ "hlvr_weapon_energygun", "hlvr_weapon_shotgun", "hlvr_weapon_rapidfire" }) do
+        local e = Entities:FindByClassname(nil, cls)
+        while e do
+            for i = 0, 1 do
+                local ok, h = pcall(function() return hmd:GetVRHand(i) end)
+                if ok and h then
+                    local d = (e:GetCenter() - h:GetOrigin()):Length()
+                    if d < bestD then best, bestD = e, d end
+                end
+            end
+            e = Entities:FindByClassname(e, cls)
+        end
+    end
+    if best then
+        local ok2, at, dir = pcall(function()
+            local idx = best:ScriptLookupAttachment("muzzle")
+            if idx and idx > 0 then return best:GetAttachmentOrigin(idx), best:GetAttachmentForward(idx) end
+        end)
+        if ok2 and at and dir and dir:Length() > 0.5 then return at, dir:Normalized() end
+        return best:GetCenter(), best:GetForwardVector()
+    end
+    if A.World and A.World.Debug then
+        local names = {}
+        for i = 0, 1 do
+            local ok, a = pcall(function() local h = hmd:GetVRHand(i); return h and h:GetHandAttachment() end)
+            table.insert(names, ok and a and IsValidEntity(a) and a:GetClassname() or "nothing")
+        end
+        A.World.Debug("shot: no gun found in or near our hands (hands hold %s)", table.concat(names, ", "))
+    end
     return nil
 end
 
@@ -1600,7 +1632,18 @@ end
 ---------------------------------------------------------------------------------------------------
 -- teleport next to a teammate (after joining / respawning from their save)
 
+-- A teleport is done on the next think, not when the command arrives. In VR the launcher's buttons are
+-- pressed from SteamVR's dashboard, which pauses the game: a teleport done while paused didn't take (every
+-- spot beside the target looked blocked and the player stayed where they were; first session's log). A think
+-- only runs once the game is unpaused again.
 function A.TeleportNear(x, y, z, yaw)
+    if not A.core then return A.DoTeleportNear(x, y, z, yaw) end
+    local dbg = A.World and A.World.Debug
+    if dbg then dbg("teleport to %.0f,%.0f,%.0f: waiting for the game to run", x, y, z) end
+    A.core:SetThink(function() A.DoTeleportNear(x, y, z, yaw) return nil end, "amp_tp", 0.25)
+end
+
+function A.DoTeleportNear(x, y, z, yaw)
     local p = Entities:GetLocalPlayer()
     if not p then return end
     local target = Vector(x, y, z)
@@ -1628,13 +1671,21 @@ function A.TeleportNear(x, y, z, yaw)
             end
         end
     end
+    local found = dest ~= nil
     dest = dest or target
-    local delta = dest - p:GetOrigin()
+    local from = p:GetOrigin()
+    local delta = dest - from
     local anchor = p:GetHMDAnchor()
     if anchor and IS_VR then anchor:SetOrigin(anchor:GetOrigin() + delta) end
     p:SetOrigin(dest)
     if yaw and not IS_VR then p:SetAngles(0, yaw, 0) end
     A.Emit("tp", fmt(dest.x), fmt(dest.y), fmt(dest.z))
+    if A.World and A.World.Debug then
+        local now = p:GetOrigin()
+        A.World.Debug("teleport: from %.0f,%.0f,%.0f to %.0f,%.0f,%.0f (%s), now at %.0f,%.0f,%.0f", from.x, from.y,
+            from.z, dest.x, dest.y, dest.z, found and "free spot beside them" or "no free spot: their own spot",
+            now.x, now.y, now.z)
+    end
     if A.World and A.World.FirePendingTriggers then A.World.FirePendingTriggers("teleported to a player") end
 end
 

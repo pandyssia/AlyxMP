@@ -950,3 +950,58 @@ def test_no_unexpected_engine_gaps_in_a_long_idle_run():
     s = world_session()
     s.run(10.0)
     assert s.errors() == {}
+
+
+# ---- first two-headset session (2026-12-14) ---------------------------------------------------------
+def test_go_to_them_waits_for_the_game_to_run():
+    """Pressed from SteamVR's dashboard, the game is paused: the teleport is done on the next think."""
+    s = world_session()
+    s.run(0.5)
+    before = s.guest.origin(s.guest.player)
+    s.guest.A.TeleportNear(2000, 0, 0)
+    assert s.guest.origin(s.guest.player) == before       # not while the command runs
+    s.run(0.5)
+    x, y, z = s.guest.origin(s.guest.player)
+    assert abs(x - 2000) < 120 and abs(y) < 120
+    assert s.errors() == {}
+
+
+def test_an_audited_object_is_woken_so_it_can_fall():
+    """A host audit puts an object where it rests over there, then wakes it (it floated on the guest)."""
+    s = world_session()
+    s.run(1.0)
+    crate = s.guest.e("crate")
+    ref = s.host.ref_of(s.host.e("crate"))
+    s.inject(2, 1, "pa %s 600 0 80 0 0 0" % ref)
+    s.run(0.1)
+    assert s.guest.origin(crate) == (600, 0, 80)
+    vel = s.guest.lua.eval("function(e) return e._vel.z end")(crate)
+    assert vel < 0                                         # pushed down a little: awake
+    assert s.errors() == {}
+
+
+def test_an_object_that_keeps_ending_up_elsewhere_is_left_alone():
+    s = world_session()
+    s.run(1.0)
+    crate = s.guest.e("crate")
+    ref = s.host.ref_of(s.host.e("crate"))
+    for i in range(5):
+        s.guest.set_origin(crate, (520, -30, 20))          # "fell back down" here each time
+        s.inject(2, 1, "pa %s 600 0 80 0 0 0" % ref)
+        s.run(5.0)
+    assert s.guest.origin(crate) == (520, -30, 20)        # given up after three tries
+    assert s.errors() == {}
+
+
+def test_vr_shot_uses_the_gun_near_our_hand_when_the_hand_reports_the_multitool():
+    """First session: the hand reported the multitool while the player shot; 7 of 8 shots had no tracer."""
+    s = world_session()
+    s.host.F.floor = None
+    tool = s.host.spawn("hlvr_multitool", name="", origin=(0, 0, 40))
+    s.host.hand(1)["_attached"] = tool
+    hand_pos = s.host.origin(s.host.hand(1))
+    s.host.spawn("hlvr_weapon_energygun", name="", origin=(hand_pos[0] + 5, hand_pos[1], hand_pos[2]))
+    s.host.fire_event("player_shoot")
+    s.run(0.2)
+    assert len(s.sent(src=1, kind="sh")) == 1
+    assert s.errors() == {}

@@ -482,6 +482,32 @@ VR yet**:
 | Review MEDIUM-6 | The debug log writes each streamed object or enemy at most once every 2 s; one-off events are always logged | |
 | Review MEDIUM-7 | Protocol 5: builds from before these fixes (and upstream) can't join this one by mistake | |
 
+### First two-headset session (2026-12-14, a2_quarantine_entrance, ~25 min, LAN)
+
+What the players saw, and what both debug logs show:
+
+| Observed | Log evidence | Status |
+|---|---|---|
+| **Go to them** didn't work for the guest | The command arrived each time, but while SteamVR's dashboard had the game paused (the launcher is pressed from the dashboard). All 12 spots beside the target traced as blocked, and the player didn't move. The host's **Bring here** (guest in game, not paused) and the teleport after **I'm stuck** both worked | **Fixed (untested in VR):** the teleport waits for the next think, which runs only once the game is unpaused. The debug log now writes where the player was, where they were put, and where they ended up |
+| Crates floated on the guest | Objects the host moved are put where they rest over there (`pr`, and the host's audit `pa` every few seconds). They were placed with zero velocity: physics left them asleep, in mid-air where the guest's world had nothing under them | **Fixed (untested):** placed objects are woken with a tiny push so they fall onto what's really there; an object the audit keeps finding elsewhere is left alone after 3 tries. Audit moves are logged |
+| Resin doesn't seem shared | Resin is a shared pickup: whoever takes it gets it, the other's copy is removed (8 resin `pg` each way, all matched). Working as designed | **Kept shared** (the user's choice, 2026-12-14) |
+| Ammo unclear | Clips are shared like resin (`pg` matched both ways, including the ammo locker) | As designed |
+| Batteries shareable | `us` + "quest copy ... put in front of us" | Works |
+| Hacking puzzle unlocks sync | Station `io` replays | Works |
+| Health stations work, separately per player | Both players' stations logged `OnStationOpenReady`/`OnHealingPlayerStart`; each world keeps its own vial | Works (H5 closed for now) |
+| (not reported) Only 1 of 8 host shots sent a tracer | During the later shots the hand reported the multitool, so no gun was found | **Fixed (untested):** falls back to the nearest gun to either hand; logs what the hands hold if none |
+
+Facts the session settled:
+- The console log is `<HLA>\game\hlvr\console.log`, prefixed `MM/DD HH:MM:SS`, appended across launches.
+- `item_pickup`, `item_released` and `player_stored_item_in_itemholder` carry `item` (class) **and**
+  `item_name` (targetname); `player_removed_item_from_itemholder` has no `item_name` (the `item_pickup` in the
+  same frame marks the item). `grabbity_glove_catch` has `item`, `hand_is_primary`, `vr_tip_attachment`.
+- A battery put in a wrist pocket is marked 2, and taken out again marked 1: the C1 tracking works in VR.
+- Auto LAN switched on at ping 0 ms; the guest followed the host.
+- The HP Reverb controllers make the game print "Unknown controller type name 'hpmotioncontroller'" every frame:
+  harmless, but it's most of the log's size.
+- Opening SteamVR's dashboard pauses the game for that player only.
+
 Done in the launcher (builds; not yet used in a session):
 
 | Phase | What changed |

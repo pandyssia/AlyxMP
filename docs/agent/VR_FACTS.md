@@ -143,6 +143,18 @@ support extra part models.
 A VR hand's `GetHandAttachment()` is the gun or tool in it. The pistol, shotgun and SMG models
 (`vr_alyxgun`, `vr_shotgun`, `vr_ipistol`) all have a `muzzle` attachment.
 
+## Learned from the first two-headset session (2026-12-14)
+
+- Opening SteamVR's dashboard pauses the game for that player. Console commands still run while paused, but a
+  teleport done then didn't take (every spot beside the target traced as blocked; the player stayed put). Do
+  anything that moves the player or traces the world from a think, which runs only when unpaused.
+- A physics object placed with `SetAbsOrigin` and zero velocity can stay asleep in mid-air: wake it
+  (`ApplyAbsVelocityImpulse`) after placing it (`W.settle`).
+- `GetHandAttachment` can report the multitool while the player is shooting the pistol: find guns near the hands
+  too.
+- `item_pickup`, `item_released`, `player_stored_item_in_itemholder` carry `item` and `item_name`;
+  `player_removed_item_from_itemholder` carries only `item`. Full results: plan, "First two-headset session".
+
 ## Verified against outside sources (December 2026)
 
 **Valve's HL:Alyx Scripting API page**

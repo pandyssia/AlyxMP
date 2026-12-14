@@ -24,7 +24,8 @@ noticing when they come up anyway. Afterwards, send the console logs from both P
    seconds (if Windows Firewall asks, allow private networks). Double-click it, then Launch.
    If it never appears, paste the host's address from their launcher into Address instead, and note that the
    list didn't work.
-3. Once you're both in, pick the other player in the list and press **Go to them**. You should land next to them.
+3. Once you're both in, pick the other player in the list and press **Go to them**. You should land next to them once you close SteamVR's dashboard (the game is
+   paused while it's open, and the teleport waits for that). If it still doesn't move you, note the time.
 4. Pocket test: put a health pen in a wrist pocket. The other player picks up their copy of the same pen. Yours
    should stay in your pocket.
 
@@ -71,7 +72,9 @@ Write down roughly when it happened (the chapter, or "just after the elevator"),
   what it opens open for the other player too?
 
 **Gunfire**
-- [ ] Do you see the other player's shots (tracers) coming from their gun, going where they aimed?
+- [ ] Do you see the other player's shots (tracers) coming from their gun, going where they aimed? Every shot, not
+  just the first?
+- [ ] Crates and barrels the other player moved: do any still hang in the air in your world?
 
 **Gun upgrades** (just do this once, for the log)
 - [ ] With **Debug log** on, switch weapons a few times, and note when someone upgrades a gun.
