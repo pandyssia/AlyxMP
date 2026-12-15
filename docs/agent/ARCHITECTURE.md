@@ -294,6 +294,9 @@ the gun in hand with its child entities on `weapon_switch` and `player_upgraded_
   player state** (Session.cs:1035-1042).
 - **Host loads a save:** every guest is resynced (`OnLocalSaveLoaded` pushes the host's save). **fork:** a guest
   takes a pushed `SyncData` even if it didn't ask (it used to drop it), except during a level change or hold.
+- **fork: no text in VR but the names** (the user's choice, 2026-12-15): `screenText` draws for NoVR only, so
+  `A.Note`/`amp_msg` never show in VR. `A.DrawZones` fills each exit's floor with `DebugDrawBox`: amber, brighter
+  while somebody waits in it, green while you stand in it.
 - **Level change:** players must stand in the same zone. The host sends ZoneGo, and each game fires
   `Enable` + `ChangeLevel` on the trigger with the player as activator. On arrival a game pauses itself
   (`setpause` in VR, `host_timescale 0` in NoVR) until the host sends Release (or `HoldTimeout` 75 s passes),

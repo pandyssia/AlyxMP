@@ -45,7 +45,13 @@ switching on, **Go to them**, batteries, hacking puzzle unlocks, health stations
 
 **Recovery**
 - [ ] If the host dies: does the guest's launcher say "The host loaded a save" and load it straight away?
-- [ ] If someone falls out of the level: are they put back where they stood, with a message?
+- [ ] If someone falls out of the level: are they put back where they stood?
+
+**Loading zones**
+- [ ] A level exit is a see-through amber floor from about 5 m away: does it look good, or does it flicker, show
+  through walls or have a hard outline? Is it too bright or too faint?
+- [ ] It's brighter, and seen from about 15 m, while the other player waits in it, and green while you stand in it.
+- [ ] No text anywhere in VR except the other player's name.
 
 **What you see of each other**
 - [ ] The other player's shots: does every shot show a tracer from their gun?
@@ -56,10 +62,10 @@ switching on, **Go to them**, batteries, hacking puzzle unlocks, health stations
 **Lifts and barnacles**
 - [ ] Ride a lift together (the station's is the first): does it move for both, with the other player standing on the
   floor rather than floating or sunk in?
-- [ ] One of you takes a lift alone: the other's should stay put, with a note, and still work when they get in.
+- [ ] One of you takes a lift alone: the other's should stay put and still work when they get in.
 - [ ] Use **Go to them** on someone who took a lift without you: do you end up with them, not in the shaft?
 - [ ] The processing plant's hoist lift and the water tower's cranes: do they end up in the same place for both?
-- [ ] One of you gets caught by a barnacle: does the other see a note, and does shooting it free you?
+- [ ] One of you gets caught by a barnacle: does the other shooting it free you? (Tell them: the game shows no message.)
 - [ ] Upgrade a pistol or shotgun: does the other player see the upgrade on your gun, in the right place?
 - [ ] Crates and barrels the other player moved: does anything hang in the air?
 - [ ] Glowing eyes on an avatar: whose, where, and roughly when?

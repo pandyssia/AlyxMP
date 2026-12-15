@@ -1279,7 +1279,6 @@ namespace AlyxMP
                 StartHold(map);
             }
             ApplyMpConfig();
-            if (Active && map != "startup") game.Send("amp_msg 6 Press_Y_to_chat");
             if (!Active || IsHost || !placeAfterLoad) return;
             var host = HostPlayer;
             if (host?.Last == null || host.Last.Map != map) return;

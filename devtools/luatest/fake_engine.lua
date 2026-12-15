@@ -23,7 +23,7 @@ FAKE = {
     nextIndex = (cfg.index_base or 0) + 1,
     pending = {},        -- DoEntFire / async spawn queue: {due=, fn=}
     fired = {},          -- log of inputs delivered through DoEntFireByInstanceHandle: {ent, input, value}
-    sounds = {}, particles = {}, debugdraw = 0,
+    sounds = {}, particles = {}, debugdraw = 0, boxes = {}, texts = {},
     gaps = {},           -- engine functions that were called but are only stubbed (name -> count)
     floor = nil,         -- if set, a z plane TraceLine hits (traces otherwise never hit anything)
     outputlog = {},      -- F.record(ent, output) appends {ent, output, activator} here
@@ -563,9 +563,13 @@ end
 -- stubs: effects the mod fires and forgets
 function StartSoundEvent(name, ent) table.insert(F.sounds, { name, ent }) end
 function StartSoundEventFromPosition(name, pos) table.insert(F.sounds, { name, pos }) end
-function DebugScreenTextPretty() F.debugdraw = F.debugdraw + 1 end
+function DebugScreenTextPretty(_, _, _, text) F.debugdraw = F.debugdraw + 1; table.insert(F.texts, text) end
+function DebugDrawBox(o, mins, maxs, r, g, b, a, dur)
+    F.debugdraw = F.debugdraw + 1
+    table.insert(F.boxes, { x = o.x, y = o.y, z = o.z, hx = maxs.x, hy = maxs.y, r = r, g = g, b = b, a = a, dur = dur, t = Time() })
+end
 function DebugDrawLine() F.debugdraw = F.debugdraw + 1 end
-function DebugDrawText() F.debugdraw = F.debugdraw + 1 end
+function DebugDrawText(_, text) F.debugdraw = F.debugdraw + 1; table.insert(F.texts, text) end
 
 PATTACH_ABSORIGIN = 0
 PATTACH_ABSORIGIN_FOLLOW = 1

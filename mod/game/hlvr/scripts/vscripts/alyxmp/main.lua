@@ -10,8 +10,8 @@
 -- whole set, and our own animations of her arms with a pistol or the shotgun (tools/anim) - and driven by its
 -- animation graph (see the remote players section). The guns: see WEAPONS.
 -- HL:Alyx doesn't render point_worldtext: name tags are world panels in VR and the debug overlay on a
--- screen, and the chat feed,
--- loading-zone banner and interact hint use game_text (the game's own HUD message font).
+-- screen. Names are the only text in VR: messages, the player list and the loading-zone banner are screen text,
+-- drawn for NoVR only.
 
 AMP = AMP or {}
 local A = AMP
@@ -84,8 +84,12 @@ local CROUCH_CLIPS = { { 92.6, 0 }, { 83.5, -59.4 }, { -0.4, -71.8 }, { -58.7, -
 local RUN_FROM, WALK_FROM = 120, 110   -- sprinting (NoVR: 140 u/s, walking 92) - with some hysteresis
 local ZONE_PAD = 12         -- leeway around changelevel trigger volumes
 local ZONE_ARM = 64         -- a zone counts once you've been this far from it since the map loaded
-local ZONE_SHOW = 90         -- a zone's outline and label fade in from about 2 m away...
-local ZONE_FULL = 30         -- ...and are fully there this close
+local ZONE_SHOW = 200        -- a zone's floor fades in from about 5 m away...
+local ZONE_SHOW_WAITED = 600 -- ...or 15 m while somebody is waiting in it...
+local ZONE_FULL = 60         -- ...and is fully there this close
+local ZONE_EXIT = { 240, 164, 58, 56 }      -- its color and opacity (0-255): an exit,
+local ZONE_WAITED = { 240, 164, 58, 128 }   -- one somebody is waiting in,
+local ZONE_INSIDE = { 110, 235, 150, 77 }   -- and the one you're standing in
 local MASK_PLAYERSOLID = 33636363
 local ATTACH_FOLLOW = PATTACH_POINT_FOLLOW or 5
 
@@ -303,7 +307,9 @@ local function px(n)
     return math.floor(n * h / 1080 + 0.5)
 end
 
+-- NoVR only: it never reaches the headset, and in VR the only text is the players' names (the user's choice)
 local function screenText(x, y, text, size, bold, c, alpha, dur)
+    if IS_VR then return end
     DebugScreenTextPretty(math.floor(x + 0.5), math.floor(y + 0.5), 0, text, c[1], c[2], c[3], alpha or 255, dur,
         A.cfg.font or FONT, size, bold)
 end
@@ -1274,12 +1280,6 @@ local function scanZones()
     A.zones = zones
 end
 
-local function drawFloorOutline(z, mn, mx, r, g, b, dur)
-    z = z + 2
-    local c = { Vector(mn.x, mn.y, z), Vector(mx.x, mn.y, z), Vector(mx.x, mx.y, z), Vector(mn.x, mx.y, z) }
-    for i = 1, 4 do DebugDrawLine(c[i], c[i % 4 + 1], r, g, b, true, dur) end   -- hidden behind walls and floors
-end
-
 -- is the spot in plain view (not behind a wall or under the floor)?
 local function canSee(p, eye, at)
     local tr = { startpos = eye, endpos = at, ignore = p, mask = MASK_PLAYERSOLID }
@@ -1351,34 +1351,37 @@ local function updateZones(now, p)
         A.myZone = mine
         A.Emit("z", mine or "-")
     end
+end
 
-    if not mpActive() or not shown("zones") then return end
-    local eye, fwd, right, up
-    if not IS_VR then
-        eye = p:EyePosition()
-        fwd, right, up = viewBasis(p:EyeAngles())
-    end
+-- The exits on the floor: filled, because thin white lines that show up as you walk closer look like the VR
+-- guardian. The color says it all in VR, where there's no text: amber is an exit, brighter once somebody is
+-- waiting in it, green while you stand in it.
+-- Runs every tick with duration 0 (gone by the next one): see-through boxes that overlap in time would flicker.
+function A.DrawZones(p)
+    if A.unloading or A.transitioning or not mpActive() or not shown("zones") then return end
+    local feet = p:GetOrigin()
+    local st = A.zoneStatus
     for _, z in ipairs(A.zones) do
         local inside = z.id == A.myZone
+        local waited = not inside and st ~= nil and st.ready > 0 and findZone(st.id) == z
+        local far = waited and ZONE_SHOW_WAITED or ZONE_SHOW
         -- only once you're close (or in it): nobody needs to see an exit from across the level
         local d = inside and 0 or zoneDistance(z, feet)
-        if A.zoneArmed[z.id] and d < ZONE_SHOW then
-            local f = math.max(0, math.min(1, (ZONE_SHOW - d) / (ZONE_SHOW - ZONE_FULL)))
-            -- the zone's footprint on the floor, white; green once you're standing in it (lines have no
-            -- alpha, so fading in means brightening)
-            local r, g, b = 235, 235, 235
-            if inside then r, g, b = 110, 235, 150 end
-            drawFloorOutline(z.floor, z.mins, z.maxs, math.floor(r * f), math.floor(g * f), math.floor(b * f), 0.15)
-            local st = A.zoneStatus
-            local label = "LOADING ZONE"
-            if st and st.id == z.id then label = string.format("LOADING ZONE   %d/%d", st.ready, st.total) end
+        if A.zoneArmed[z.id] and d < far then
+            local f = math.min(1, (far - d) / (far - ZONE_FULL))
+            local look = inside and ZONE_INSIDE or waited and ZONE_WAITED or ZONE_EXIT
+            local o = Vector((z.mins.x + z.maxs.x) / 2, (z.mins.y + z.maxs.y) / 2, z.floor)
+            local hx, hy = (z.maxs.x - z.mins.x) / 2, (z.maxs.y - z.mins.y) / 2
+            DebugDrawBox(o, Vector(-hx, -hy, 1), Vector(hx, hy, 2), look[1], look[2], look[3],
+                math.floor(look[4] * f), 0)
             local at = Vector(z.center.x, z.center.y, z.floor + 64)
-            if IS_VR then
-                if f > 0.5 then DebugDrawText(at, label, true, 0.12) end
-            elseif not inside and canSee(p, eye, at) then
-                local x, y = toScreen(eye, fwd, right, up, at)
+            if not IS_VR and not inside and canSee(p, p:EyePosition(), at) then
+                local label = "LOADING ZONE"
+                if st and st.id == z.id then label = string.format("LOADING ZONE   %d/%d", st.ready, st.total) end
+                local fwd, right, up = viewBasis(p:EyeAngles())
+                local x, y = toScreen(p:EyePosition(), fwd, right, up, at)
                 if x then
-                    screenText(x - textWidth(label, px(18), true) / 2, y, label, px(18), true, WHITE, math.floor(220 * f), 0.12)
+                    screenText(x - textWidth(label, px(18), true) / 2, y, label, px(18), true, WHITE, math.floor(220 * f), 0)
                 end
             end
         end
@@ -2407,6 +2410,7 @@ local function tick()
         end
         sendLocalState(now, p)
         updateZones(now, p)
+        A.DrawZones(p)
         A.FallGuard(now, p)
         A.SendGunUpgrades(now, p)
     end

@@ -35,7 +35,8 @@ github.com/Requiem-Software/AlyxMP (GPL-3.0, upstream author "Hiorac") v0.6.2, c
 - What they've reported, and where each stands: the plan's "Where it stands". Their choices so far: **supplies
   (ammo, resin, health pens, grenades) are each player's own** (2026-12-14, replacing "resin stays shared"): never
   synced, neither taken nor moved (`W.ownItem`); supply crates still break for everyone, and a live grenade is only
-  shown to the others (`gn`/`gx`, no damage). **A guest doesn't keep any of their own items through loads of the host's
+  shown to the others (`gn`/`gx`, no damage). **No text in VR except player names** (decided 2026-12-15): don't add
+  in-game messages; show state with color or objects instead. **A guest doesn't keep any of their own items through loads of the host's
   save** (decided 2026-12-14): health, ammo, resin, upgrades and pockets all follow the host's save. Keeping
   upgrades alone gave free upgrades (the host's save refunds the resin spent), and pockets must never be touched.
 
@@ -105,7 +106,7 @@ on load, `-ampdebug`/`-condebug` found there are moved into the Debug log checkb
 `devtools/luatest/` runs the real, unmodified mod Lua (Lua 5.1 via lupa) in two connected games (host id 1, guest
 id 2, both VR) against a fake HL:Alyx engine, with a launcher-style relay. Run it after any Lua change:
 `devtools\luatest\run.ps1` (creates the venv on first use) or
-`devtools\luatest\.venv\Scripts\python -I devtools\luatest\run_tests.py`. 126 tests pass; no known-bug (`xfail`)
+`devtools\luatest\.venv\Scripts\python -I devtools\luatest\run_tests.py`. 131 tests pass; no known-bug (`xfail`)
 markers are left. For a new fix, write a test that fails on the old code and passes on the new.
 - world.lua's main chunk is at Lua 5.1's 200-locals limit: put new helpers in a table (`HK`, `W`), not new
   top-level locals. main.lua code above a local's definition reaches it through `A` (for example

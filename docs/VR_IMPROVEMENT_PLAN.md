@@ -98,7 +98,8 @@ desktop view. A wrist menu is phase 3.4.
 - **M1. Avatars have no hands.** *Open* (phase 6).
 - **M2. VR shots weren't shown.** *Built* (from the gun's muzzle).
 - **M3. Teleport locomotion slides instead of blinking** under `TELEPORT_DIST` (260). *Open.*
-- **M4. Notices may not show in VR** (`DebugDrawText`, `game_text`). *Open: needs checking in the headset.*
+- **M4. Notices don't show in VR** (they're screen text). *Closed (2026-12-15): the user wants no text in VR but the
+  players' names. Notices are drawn for NoVR only, and loading zones are colored floors without a label.*
 - **M5. The enemy list (`HOSTILE_NPCS`) is hand-written.** *Open:* check against the game's classes (Jeff).
 - **M6. `IO_HOOKS` was built for NoVR's interactions.** *Partly built* (push buttons' `OnIn`); the rest needs a
   chapter-by-chapter check.
@@ -136,7 +137,7 @@ Built: a remote trigger waits until you're inside it; remote door closes are nev
 locking; touch and look triggers aren't shared; ambush triggers fire for everyone at once; **Go to them** fires the
 triggers that were waiting for you. Still open:
 1. **Group triggers:** block a story trigger in the first player's own game too until everyone is there, the way
-   loading zones work, with a "waiting for <name>" marker. A setting, "wait for everyone" by default.
+   loading zones work (shown with color, not text). A setting, "wait for everyone" by default.
 2. **Unstuck from the headset:** a wrist menu (`player_looking_at_wristhud` or a long press) with *Go to*,
    *Bring* (host), *Resync* and *Checkpoint*, on the panorama world panels the name tags use.
 
@@ -161,8 +162,7 @@ free, and wrist pockets must never be restored by script. What a script can read
 1. **Hands:** both hands' positions and angles in the player state at 15-20 Hz, packed tightly; shown as hand
    models. Bending Alyx's arms to them (IK) is a stretch goal.
 2. **Teleports:** on `player_teleport_finish`, snap the avatar instead of sliding it (M3).
-3. **Notices:** check `game_text` and `DebugDrawText` in the headset; move them to world panels if they don't
-   show (M4).
+3. **Notices:** dropped (M4): players' names are the only text in VR.
 
 ### Phase 11: co-op gameplay (M-L)
 1. **Downed and revive instead of death reloads (L), high value.** A player who would die is downed at 1 HP; a

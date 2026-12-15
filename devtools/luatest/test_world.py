@@ -1733,3 +1733,69 @@ def test_a_repeated_caught_message_makes_one_note():
         s.inject(1, 2, "bg %s 1" % ref)
     s.run(0.2)
     assert len([n for n in notes(s.host) if "caught by a barnacle" in n]) == 1
+
+
+# ---- loading zones and text in VR --------------------------------------------------------------------
+def zone_session(**kw):
+    sc = Scenario().add("trigger_changelevel", key="exit", origin=(1000, 0, 0), mins="-60 -40 0", maxs="60 40 100")
+    sc.place_player("host", (0, 0, 0)).place_player("guest", (0, 50, 0))
+    s = Session(sc, **kw)
+    for g in (s.host, s.guest):
+        g.A.ZONES = None                                    # (not one of this map's real exits)
+    s.run(4.0)
+    return s
+
+
+def floor(game, s, pos):
+    """The last thing drawn on the floor with the player standing at pos (None: nothing)."""
+    game.teleport_player(pos)
+    s.run(0.3)
+    n = len(game.F.boxes)
+    s.run(0.2)
+    boxes = list(game.F.boxes.values())
+    return boxes[-1] if len(boxes) > n else None
+
+
+def test_an_exit_is_a_filled_floor_that_fades_in_and_turns_green():
+    s = zone_session()
+    assert floor(s.host, s, (600, 0, 0)) is None
+    far, near = floor(s.host, s, (780, 0, 0)), floor(s.host, s, (900, 0, 0))
+    assert 0 < far["a"] < near["a"] < 255
+    assert near["r"] > near["g"] > near["b"]                # amber
+    assert (near["x"], near["hx"], near["hy"]) == (1000, 60, 40)
+    inside = floor(s.host, s, (1000, 0, 0))
+    assert inside["g"] > inside["r"]                        # green
+    assert s.errors() == {}
+
+
+def test_an_exit_somebody_waits_in_is_brighter_and_seen_from_further():
+    s = zone_session()
+    plain = floor(s.host, s, (900, 0, 0))
+    zone = next(iter(s.host.A.zones.values()))["id"]
+    s.host.exec("amp_zs %s 1 2 Player_1" % zone)
+    waited = floor(s.host, s, (900, 0, 0))
+    assert waited["a"] > plain["a"]
+    assert floor(s.host, s, (600, 0, 0)) is not None
+    s.host.exec("amp_zs -")
+    assert floor(s.host, s, (600, 0, 0)) is None
+
+
+def test_the_floor_is_drawn_once_a_tick_so_it_does_not_flicker():
+    s = zone_session()
+    floor(s.host, s, (900, 0, 0))
+    boxes = list(s.host.F.boxes.values())
+    assert all(b["dur"] == 0 for b in boxes)
+    times = [b["t"] for b in boxes]
+    assert len(times) == len(set(times))
+
+
+@pytest.mark.parametrize("novr", [False, True])
+def test_messages_and_labels_are_only_drawn_without_a_headset(novr):
+    s = zone_session(novr=novr)
+    s.host.exec("amp_msg 5 Player_2_joined_the_game")
+    floor(s.host, s, (1000, 0, 0))
+    texts = list(s.host.F.texts.values())
+    assert bool(texts) == novr
+    if novr:
+        assert any("joined the game" in t for t in texts)
+    assert s.errors() == {}
