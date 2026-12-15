@@ -987,9 +987,12 @@ def test_an_object_that_keeps_ending_up_elsewhere_is_left_alone():
     crate = s.guest.e("crate")
     ref = s.host.ref_of(s.host.e("crate"))
     for i in range(5):
-        s.guest.set_origin(crate, (520, -30, 20))          # "fell back down" here each time
         s.inject(2, 1, "pa %s 600 0 80 0 0 0" % ref)
-        s.run(5.0)
+        s.run(0.3)
+        s.guest.set_origin(crate, (520, -30, 20))          # falls back down here each time
+        s.run(4.7)
+    s.inject(2, 1, "pa %s 600 0 80 0 0 0" % ref)
+    s.run(0.3)
     assert s.guest.origin(crate) == (520, -30, 20)        # given up after three tries
     assert s.errors() == {}
 
@@ -1278,7 +1281,154 @@ def test_a_stand_in_goes_when_its_player_falls_silent_and_they_are_capped():
         s.inject(1, 2, "gn %d 1 100 0 50 0 0 0" % i)
     s.inject(1, 2, "gn 50 7 100 0 50 0 0 0")               # no such kind
     s.run(0.2)
-    assert len(stand_ins(s.host)) == 16
+    assert len(stand_ins(s.host)) == 6
     s.run(2.5)
     assert stand_ins(s.host) == []
+    assert s.errors() == {}
+
+
+# ---- fixes from the second review (2026-12-14) ---------------------------------------------------------
+def test_a_frag_dropped_or_tossed_without_arming_is_not_shown():
+    s, g = grenade_session(FRAG)
+    throw(s, g)
+    g.Kill(g)
+    s.run(0.5)
+    assert s.sent(src=2, kind="gn") == [] and s.sent(src=2, kind="gx") == []
+
+
+def test_a_xen_grenade_dropped_or_pulled_by_the_gloves_is_not_shown():
+    s, g = grenade_session(XEN)
+    x, y, z = s.guest.origin(g)
+    s.guest.fire_event("item_released", userid=2, item=XEN, item_name="")
+    for i in range(1, 16):                                 # straight down, fast
+        s.guest.set_origin(g, (x, y, z - 20 * i))
+        s.step()
+    s.run(1.0)
+    s.guest.set_origin(g, (x + 400, y, z))                 # lying far off...
+    s.run(1.0)
+    for i in range(1, 16):                                 # ...and pulled back to the hand
+        s.guest.set_origin(g, (x + 400 - 400 * i / 15, y, z))
+        s.step()
+    g.Kill(g)
+    s.run(0.5)
+    assert s.sent(src=2, kind="gn") == [] and s.sent(src=2, kind="gx") == []
+    assert s.errors() == {}
+
+
+def test_a_grenade_replaced_as_it_is_armed_is_not_an_explosion():
+    s, g = grenade_session(FRAG)
+    s.guest.fire_event("player_armed_grenade", userid=2)
+    s.run(0.2)
+    g.Kill(g)
+    s.run(0.3)
+    assert s.sent(src=2, kind="gx") == []
+
+
+def test_an_armed_grenade_with_a_leftover_pocket_mark_still_explodes_over_there():
+    s, g = grenade_session(FRAG)
+    s.guest.fire_event("player_armed_grenade", userid=2)
+    g.Attribute_SetIntValue(g, "amp_held", 2)
+    s.run(1.5)
+    g.Kill(g)
+    s.run(0.3)
+    assert len(s.sent(src=2, kind="gx")) == 1
+
+
+def test_one_player_cannot_flood_explosions():
+    s = world_session()
+    for i in range(1, 60):
+        s.inject(1, 2, "gx %d 1 100 0 50" % i)
+    s.run(0.2)
+    booms = list(s.host.F.particles.values()).count(FRAG_BOOM)
+    assert 1 <= booms <= 7
+    s.run(3.0)
+    s.inject(1, 2, "gx 70 1 100 0 50")                     # and it recovers
+    s.run(0.2)
+    assert list(s.host.F.particles.values()).count(FRAG_BOOM) == booms + 1
+
+
+def test_a_teleport_that_does_not_hold_is_tried_again():
+    s = world_session()
+    s.run(0.5)
+    tries = 0
+    s.guest.A.MovePlayer(s.guest.player, s.guest.lua.eval("Vector(2000, 0, 0)"))
+    for _ in range(8):
+        if abs(s.guest.origin(s.guest.player)[0] - 2000) < 1:
+            tries += 1
+            s.guest.teleport_player((0, 0, 0))             # back to where they were falling
+        s.run(0.25)
+    assert tries == 4                                      # the first, and three more
+    assert s.errors() == {}
+
+
+def test_a_safe_spot_from_before_a_load_is_forgotten():
+    s = world_session()
+    s.guest.F.floor = 0
+    s.run(1.0)
+    assert s.guest.A.safePos is not None
+    s.guest.F.floor = None
+    s.guest.load_mod()
+    assert s.guest.A.safePos is None and s.guest.A.nextFallCheck == 0
+
+
+def test_a_long_drop_with_ground_below_is_left_alone():
+    s = world_session()
+    s.guest.F.floor = 0
+    s.run(1.0)
+    s.guest.F.floor = -1500                                # a deep shaft with a bottom
+    for k in range(1, 9):
+        s.guest.teleport_player((600, 0, -150 * k))
+        s.run(0.26)
+    assert s.guest.origin(s.guest.player)[2] == -1200
+    assert s.errors() == {}
+
+
+def test_pocketing_something_they_were_moving_does_not_push_it():
+    sc = Scenario().add(SHARED, key="it", origin=(500, 0, 40), model="models/it.vmdl").place_player("guest", (480, 0, 0))
+    s = Session(sc)
+    s.run(0.5)
+    e = s.guest.e("it")
+    s.inject(2, 1, "p %s 505 0 40 0 0 0" % s.host.ref_of(s.host.e("it")))
+    s.run(0.1)
+    assert s.guest.frozen(e)
+    s.guest.set_velocity(e, (5, 0, 0))
+    s.guest.fire_event("player_stored_item_in_itemholder", userid=2, item=SHARED, item_name="")
+    assert e.Attribute_GetIntValue(e, "amp_held", 0) == 2
+    assert not s.guest.frozen(e)
+    assert tuple(e._vel[k] for k in "xyz") == (5, 0, 0)
+
+
+def test_audit_tries_only_count_in_a_row():
+    s = world_session()
+    s.run(1.0)
+    crate = s.guest.e("crate")
+    ref = s.host.ref_of(s.host.e("crate"))
+    for i in range(5):
+        x = 600 + 40 * i                                   # a new place each time, and it stays there
+        for _ in range(2):
+            s.inject(2, 1, "pa %s %d 0 80 0 0 0" % (ref, x))
+            s.run(5.0)
+        assert abs(s.guest.origin(crate)[0] - x) < 1
+
+
+def test_the_debug_log_does_not_stamp_what_it_looks_up():
+    s = Session(Scenario(), cmdline=["-ampdebug"])
+    s.run(0.5)
+    e = s.host.spawn(PROP, origin=(3000, 0, 20), model="models/new.vmdl")
+    s.inject(1, 2, "nh abc@3000,0,20 5")                   # only the host may say this: looked up for the log, then dropped
+    assert s.host.A.World.info[e] is None
+
+
+def test_a_smashed_crate_is_broken_once_when_both_messages_come():
+    sc = Scenario().add("item_item_crate", key="box", origin=(500, 0, 20), model="models/box.vmdl")
+    sc.place_player("guest", (480, 0, 0))
+    s = Session(sc)
+    s.run(0.5)
+    ref = s.host.ref_of(s.host.e("box"))
+    s.inject(2, 1, "bk " + ref)
+    s.inject(2, 1, "pg " + ref)
+    assert len(list(s.guest.F.pending.values())) == 1      # one Break on its way, not two
+    s.run(0.5)
+    assert not s.guest.valid(s.guest.e("box"))
+    assert s.sent(src=2, kind="bk") == [] and s.sent(src=2, kind="pg") == []
     assert s.errors() == {}

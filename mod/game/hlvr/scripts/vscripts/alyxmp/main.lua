@@ -246,6 +246,8 @@ A.suppressKill = {}
 A.ready = false
 A.transitioning = false
 A.levelChangeStarted = false
+-- (the last level's safe spot and clock mean nothing here)
+A.safePos, A.fallLastZ, A.nextFallCheck = nil, nil, 0
 A.handlers = {}
 A.lastSend = -100
 A.lastSent = nil
@@ -1836,13 +1838,17 @@ function A.MovePlayer(p, dest, tries)
         end)
         A.MovePlayer(q, dest, tries + 1)
         return nil
-    end, "amp_tp_check", 0.2)
+        -- (a name of its own per try: returning nil ends the think of this name, perhaps the next one too)
+    end, "amp_tp_check" .. tries, 0.2)
 end
 
 -- Fell out of the level (walked past a loading zone the session held shut, through a gap): put back where
 -- they last stood. Only a long, fast drop counts: more than FALL_DROP below the last ground, and still
--- dropping fast (not a ladder or a lift, which keep ground under the player anyway).
+-- dropping fast (not a ladder or a lift, which keep ground under the player anyway). With ground somewhere
+-- below it may be a real drop in the level: that gets FALL_DROP_MAX before it counts.
 A.FALL_DROP = 600
+A.FALL_DROP_MAX = 1800
+A.FALL_LOOK = 8192
 function A.FallGuard(now, p)
     if not mpActive() or A.transitioning or now < (A.nextFallCheck or 0) then return end
     A.nextFallCheck = now + 0.25
@@ -1857,6 +1863,11 @@ function A.FallGuard(now, p)
     end
     local safe = A.safePos
     if not safe or not lastZ or o.z > safe.z - A.FALL_DROP or lastZ - o.z < 60 then return end
+    if o.z > safe.z - A.FALL_DROP_MAX then
+        local below = { startpos = o, endpos = o + Vector(0, 0, -A.FALL_LOOK), ignore = p, mask = MASK_PLAYERSOLID }
+        TraceLine(below)
+        if below.hit then return end
+    end
     local dbg = A.World and A.World.Debug
     if dbg then dbg("fell: at %.0f,%.0f,%.0f, put back at %.0f,%.0f,%.0f", o.x, o.y, o.z, safe.x, safe.y, safe.z) end
     A.Note("You fell out of the level: put back where you last stood")

@@ -619,7 +619,7 @@ function F.advance(dt)
                         print("[FAKE]thinkerr " .. n .. " " .. tostring(r))
                     elseif type(r) == "number" then
                         t.due = F.now + r
-                    elseif e._thinks[n] == t then
+                    else   -- (nil ends the think of this name, even one set from inside it: the strict reading)
                         e._thinks[n] = nil
                     end
                 end

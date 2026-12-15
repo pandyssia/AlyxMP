@@ -141,6 +141,7 @@ namespace AlyxMP
         bool placeAfterLoad;
         DateTime quietUntil;             // level change / save load in progress
         DateTime welcomedAt;
+        DateTime lastSyncData = DateTime.MinValue;   // when the host's save last came in
         bool joinSynced;                 // loaded the host's world since joining
         DateTime lastAutoSync = DateTime.MinValue;
 
@@ -1007,6 +1008,12 @@ namespace AlyxMP
                     if (!syncing)
                     {
                         if (levelChange || holding) return;
+                        if (!game.Connected || !game.ModReady)
+                        {
+                            // our game is busy loading something else: ask again once it can take it
+                            joinSynced = false;
+                            return;
+                        }
                         syncing = true;
                         syncStartedAt = DateTime.UtcNow;
                         Log?.Invoke("The host loaded a save - loading their world so you stay together.");
@@ -1017,6 +1024,7 @@ namespace AlyxMP
                         syncing = false;
                         return;
                     }
+                    lastSyncData = DateTime.UtcNow;
                     OnSyncData(body);
                     break;
                 case Msg.SyncMap:
@@ -1170,7 +1178,12 @@ namespace AlyxMP
             // respawn next to the host from their save instead of reloading an old autosave
             var host = HostPlayer;
             if (host == null || !host.InLevel(DateTime.UtcNow)) return;
-            Task.Delay(2500).ContinueWith(_ => Post(() => RequestSync("died")));
+            var diedAt = DateTime.UtcNow;
+            Task.Delay(2500).ContinueWith(_ => Post(() =>
+            {
+                // (the host died too and sent its world meanwhile: that's the one, don't load twice)
+                if (lastSyncData < diedAt) RequestSync("died");
+            }));
         }
 
         /// <summary>

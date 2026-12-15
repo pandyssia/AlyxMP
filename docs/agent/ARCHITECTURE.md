@@ -211,7 +211,8 @@ player, a hand or the HMD (`W.onPlayersGear`): the gun's `prop_handpose` fires `
 and falls back to a `point_teleport` (up to 3 tries): a falling player's `SetOrigin` didn't hold. Teleports wait
 for a think, which runs only while the game isn't paused (SteamVR's dashboard pauses it). `A.FallGuard` (4 Hz)
 remembers the last spot the player stood and puts them back there, with a notice, once they're `A.FALL_DROP` 600
-units below it and still dropping.
+units below it and still dropping; with ground within `A.FALL_LOOK` 8192 below (a real drop?) only after
+`A.FALL_DROP_MAX` 1800. Its state is reset on every load. Each `MovePlayer` retry uses a think name of its own.
 
 **Lua 5.1 limit:** world.lua's main chunk is at the 200-locals limit. New helpers go in tables (`HK`, `W`),
 not new top-level locals ("main function has more than 200 local variables" at load).
@@ -244,14 +245,17 @@ class (`HELD_FIND` 72, `POCKET_FIND` 140).
   player **and** moved over 8 units since the last sweep (a pocketed item either moves with the player or stays put
   where the game keeps it: unconfirmed which). A held item that hasn't moved for `W.HELD_QUIET` 10 s stops
   streaming (`pr`).
-- **fork (review HIGH-2):** pocketing a shared item sends `pg` at once (`HK.pocketTaken`), once: its later use
+- **fork (review HIGH-2):** pocketing a shared item (not supplies, `W.ownItem`) sends `pg` at once (`HK.pocketTaken`), once: its later use
   sends nothing (`W.suppressItem`), since the same ref could match another copy lying where it was.
 
 **fork: grenades.** `HK.GRENADES` (kind 1 frag, 2 xen; model, glow, explosion effect and sound). `HK.trackGrenade`
 notes each one we've had in hand (`markHeld`, `W.OnPickup`); it's live once `player_armed_grenade` fires (the one
-nearest a hand) or once thrown (faster than `THROW_SPEED` 150, over `THROW_REACH` 40 from the hands; a dud is
-forgotten after `THROWN_LIVE` 10 s). `HK.sendGrenades` streams `gn`, and `gx` when the entity is gone while live and
-not pocketed. The receiver draws a non-solid `prop_dynamic_override` named `amp_pp` (at most `GHOST_MAX` 16, dropped
+nearest a hand). A xen one (no event seen for it in the files) is also live once thrown: faster sideways than
+`THROW_SPEED` 150, over `THROW_REACH` 40 from the hands and within reach `THROW_WINDOW` 0.5 s before, so a drop or a
+glove pull isn't; a dud is forgotten after `THROWN_LIVE` 10 s. Gone within `ARM_SWAP` 1 s of arming: no explosion
+(logged: the game may swap the entity). `HK.sendGrenades` streams `gn`, and `gx` when the entity is gone while live and
+not pocketed. The receiver draws a non-solid `prop_dynamic_override` named `amp_pp` (at most `GHOST_MAX` 6 per player, and
+new stand-ins and explosions share a budget per player, `FX_BURST` 6 then `FX_RATE` 3 a second; dropped
 after `GHOST_TIMEOUT` 2 s of silence). No damage: the real grenade's reaches others as `nd`/`kd`/`bk`. Never
 journaled. The launcher counts `gn` as streamed, `gx` as a one-off.
 

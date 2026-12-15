@@ -232,7 +232,7 @@ free, and wrist pockets must never be restored by script. What a script can read
 | Own supplies | `W.ownItem`: clips, resin, health pens, grenades and ammo bags send and accept no `pg`/`p`/`pr`/`pa`/`bk`; a smashed `item_item_crate` breaks the other's instead of deleting it | Both can take the same supplies; crates drop for both |
 | Grenades (phase 12.4) | `gn`/`gx`: a grenade we armed or threw is streamed to a stand-in over there; when it's gone, the explosion's effect and sound play | The arming event fires and finds the right grenade; how it looks; whether a xen grenade that fizzles wrongly explodes over there |
 | Quest copies | A battery or keycard taken by one player is put in front of each other player. Never a health station canister, an item the player has had in hand, one they hold, or one fitted into something; a moved copy is woken | That it feels right |
-| Moved objects | Woken after placing so they don't hang; the host's audit gives up on an object after 3 tries | No floating crates |
+| Moved objects | Woken after placing so they don't hang; the host's audit gives up on an object after 3 tries in a row | No floating crates |
 | Teleports | Wait while the game is paused (dashboard); checked 0.2 s later, with `point_teleport` as a fallback, up to 3 tries | Seen working for **Go to them**; the fallback is untested |
 | Falling out of the level | A player 600 units below their last ground and still dropping is put back there | |
 | Host reloads | A guest takes the host's pushed save unasked (not during a level change) | The guest's launcher says "The host loaded a save" |
@@ -244,7 +244,7 @@ free, and wrist pockets must never be restored by script. What a script can read
 | Launcher | **Games on your network**, the teleport/stuck/save/checkpoint buttons, **Debug log**, **Save logs** (without the controller spam), no NoVR options, the fork's updater | Seen working (list, buttons, logs) |
 | Debug log | `-ampdebug`: every world message, VR item event, held mark, held trigger, station event, gun switch; streamed kinds at most once per object every 2 s (MEDIUM-6) | Seen working |
 | Frame budget | The heavy scans run at most one per frame | Frame times not measured |
-| Protocol | 5: older builds can't join | |
+| Protocol | 6: older builds can't join | |
 
 Still open from the December 2026 code review ([agent/REVIEW_2026-12.md](agent/REVIEW_2026-12.md)): backpack clip
 refs (MEDIUM-1), props left frozen after a reload (MEDIUM-2), world events lost during a guest's load (MEDIUM-4),
@@ -320,7 +320,7 @@ Finish a stage, play a chapter or two with it, then start the next.
 | Phase 12.4: grenades | built |
 | Phase 12.5-12.7: hacking, cutscenes, intro | open |
 | Phase 4: VR interactions audit | push buttons built |
-| Phase 5: keep guest inventory on join and resync | open |
+| Phase 5: keep guest inventory on join and resync | dropped (the user's choice) |
 | Phase 14.1-14.3: co-op saves, host crash recovery, problem reports | Save logs built |
 
 **Stage 4: feel and presence**

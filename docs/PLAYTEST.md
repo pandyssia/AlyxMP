@@ -51,6 +51,7 @@ switching on, **Go to them**, batteries, hacking puzzle unlocks, health stations
 - [ ] The other player's shots: does every shot show a tracer from their gun?
 - [ ] The other player arms and throws a grenade: do you see it in their hand and in the air, and see and hear it go
   off? Try a Xen grenade as well. It shouldn't hurt you, and your own grenades should stay where they are.
+- [ ] The other player drops or tosses a grenade without arming it: you should see nothing.
 - [ ] Upgrade a pistol or shotgun: does the other player see the upgrade on your gun, in the right place?
 - [ ] Crates and barrels the other player moved: does anything hang in the air?
 - [ ] Glowing eyes on an avatar: whose, where, and roughly when?

@@ -25,6 +25,7 @@
 --   ne  ref id                     host: which player an enemy is after (-1: nobody)
 --   nd  ref damage x y z           a player hurt an enemy in their world - the host applies it
 --   sh  weapon x y z hit nx ny nz  the sender's shot landed there - draw a tracer and impact
+--   gu  weapon (part x y z pitch yaw roll)...  the upgrades on the gun in the sender's hand, for their avatar's gun
 --   gn  id kind x y z pitch yaw roll  the sender's live grenade - show a stand-in there
 --   gx  id kind x y z             it went off there - play the explosion (no damage)
 --   na  seq part parts ref|x,y,z ...  host: the enemies alive in its world, every few seconds (in parts);
@@ -177,8 +178,14 @@ end
 -- nothing about it is synced, neither who took it nor where it's carried. (A guest takes the host's counts on
 -- every load, so what only the guest had picked up would be lost to both.) Supply crates (item_item_crate)
 -- aren't in here: they break for everyone, and each player collects what their own crate drops.
+W.ownClass = {}               -- class -> answer (asked for every item on every check)
 function W.ownItem(class)
-    return consumable(class) and class:sub(1, 15) ~= "item_item_crate"
+    local own = W.ownClass[class]
+    if own == nil then
+        own = consumable(class) and class:sub(1, 15) ~= "item_item_crate"
+        W.ownClass[class] = own
+    end
+    return own
 end
 
 -- everyone gets their own weapons and tools: picking these up never removes anyone else's
@@ -398,11 +405,15 @@ local function resolve(ref, tolerance)
     -- unstamped is at the spot, then look again.
     local x, y, z = ref:match("@(%-?%d+),(%-?%d+),(%-?%d+)$")
     if not x then return nil end
-    W.missAt = W.missAt or {}
+    if not W.missAt or W.missCount >= 200 then W.missAt, W.missCount = {}, 0 end
     if Time() - (W.missAt[ref] or -10) < 1 then return nil end   -- (a stream of one we don't have: once a second)
+    if not W.missAt[ref] then W.missCount = W.missCount + 1 end
     W.missAt[ref] = Time()
     for _, c in ipairs(Entities:FindAllInSphere(Vector(tonumber(x), tonumber(y), tonumber(z)), REF_TOLERANCE)) do
-        if not W.info[c] and c:GetClassname() ~= "worldent" and not ours(c) and c ~= Entities:GetLocalPlayer() then
+        local class = c:GetClassname()
+        -- (a new enemy waits for stampNewNpcs, as in walk)
+        if not W.info[c] and class ~= "worldent" and not ours(c) and c ~= Entities:GetLocalPlayer()
+            and not (HOSTILE_SET[class] and c.IsNPC and c:IsNPC()) then
             infoOf(c)
         end
     end
@@ -491,10 +502,11 @@ function W.settle(e)
     if e.ApplyAbsVelocityImpulse then pcall(e.ApplyAbsVelocityImpulse, e, Vector(0, 0, -1)) end
 end
 
-local function releaseRemote(st)
+-- (ours: it's in our hand or pocket now, so it isn't put down or pushed, only let go of)
+local function releaseRemote(st, ours)
     if st.frozen and IsValidEntity(st.e) then
         st.e:EnableMotion()
-        W.settle(st.e)
+        if not ours then W.settle(st.e) end
     end
     st.frozen = false
     st.remote = nil
@@ -1514,25 +1526,31 @@ end
 --   gn  id kind x y z pitch yaw roll   our live grenade is here (streamed)
 --   gx  id kind x y z                  it went off here
 -- Only grenades we've had in hand: one a soldier throws is each world's own. It's live once the game says
--- it was armed (player_armed_grenade, which doesn't name it: the one nearest our hands), or once thrown: the
--- files only show the pin grenades sending that event, not the xen ones.
+-- it was armed (player_armed_grenade, which doesn't name it: the one nearest our hands). The files only show the
+-- pin grenades sending that event, so a xen one also counts once thrown from a hand (not just dropped, and not
+-- pulled over by the gloves).
 
 HK.GRENADES = {
-    { class = "item_hlvr_grenade_frag", model = "models/weapons/vr_grenade/grenade.vmdl",
+    { class = "item_hlvr_grenade_frag", model = "models/weapons/vr_grenade/vr_grenade_01.vmdl",
       glow = "particles/weapon_fx/vr_grenade_glow.vpcf", snd = "Grenade.Explode",
       boom = "particles/entity/env_explosion/explosion_grenade.vpcf" },
     { class = "item_hlvr_grenade_xen", model = "models/weapons/vr_xen_grenade/vr_xen_grenade.vmdl",
       glow = "particles/weapon_fx/vr_xen_grenade_glow.vpcf", snd = "XenGrenade.Explode",
       boom = "particles/entity/env_explosion/explosion_xen_grenade.vpcf" },
 }
-HK.THROW_SPEED = 150          -- away from our hands and faster than this (units/s): thrown
+HK.THROW_SPEED = 150          -- away from our hands and faster sideways than this (units/s): thrown (a drop isn't)
 HK.THROW_REACH = 40
+HK.THROW_WINDOW = 0.5         -- ...and it was within reach of a hand this recently
+HK.ARM_SWAP = 1               -- gone this soon after arming: not the fuse (the game may have swapped the entity)
+HK.IDLE_CHECK = 0.1           -- one that isn't live is looked at this often
 HK.THROWN_LIVE = 10           -- one thrown without the armed event counts as live this long
 HK.GHOST_TIMEOUT = 2          -- a stand-in we hear nothing about goes
-HK.GHOST_MAX = 16
-W.grenades = {}               -- ours: entity -> { id, kind, pos, at, armed, thrown, pocket, sent, sentPos }
+HK.GHOST_MAX = 6              -- stand-ins at once, per player
+HK.FX_BURST, HK.FX_RATE = 6, 3 -- new stand-ins and explosions, per player: this many at once, then so many a second
+W.grenades = {}               -- ours: entity -> { id, kind, pos, at, armed (when), thrown (when), handAt, pocket, sent, sentPos }
 W.grenadeId = 0
-W.ghosts = {}                 -- theirs: "player:id" -> { e, fx, snaps, last }
+W.ghosts = {}                 -- theirs: "player:id" -> { e, fx, snaps, last, from }
+W.fxBudget = {}               -- player -> { left, at }
 
 function HK.trackGrenade(e, armed)
     if not active() or not e or not IsValidEntity(e) then return end
@@ -1547,33 +1565,47 @@ function HK.trackGrenade(e, armed)
         W.grenades[e] = rec
     end
     rec.thrown = nil          -- (back in hand)
-    if armed then rec.armed = true end
+    if armed then rec.armed = Time() end
     return rec
 end
 
 function HK.sendGrenades(now, p)
     if next(W.grenades) == nil then return end
-    local _, hands = vrHands(p)
-    local spots = {}
-    for _, hand in ipairs(hands) do table.insert(spots, hand:GetOrigin()) end
-    if #spots == 0 then table.insert(spots, p:EyePosition()) end
+    local spots
+    local function nearHand(at)
+        if not spots then
+            spots = {}
+            local _, hands = vrHands(p)
+            for _, hand in ipairs(hands) do table.insert(spots, hand:GetOrigin()) end
+            if #spots == 0 then table.insert(spots, p:EyePosition()) end
+        end
+        for _, o in ipairs(spots) do if (at - o):Length() < HK.THROW_REACH then return true end end
+        return false
+    end
     for e, rec in pairs(W.grenades) do
+        local live = rec.armed or rec.thrown
         if not IsValidEntity(e) then
             -- gone: it went off, unless it was never live (put away, say)
-            if (rec.armed or rec.thrown) and not rec.pocket then
+            if rec.armed and now - rec.armed < HK.ARM_SWAP then
+                dbg("grenade %d gone %.2f s after arming: not counted as an explosion", rec.id, now - rec.armed)
+            elseif live and not rec.pocket then
                 send("gx", rec.id, rec.kind, f1(rec.pos.x), f1(rec.pos.y), f1(rec.pos.z))
             end
             W.grenades[e] = nil
-        else
+        elseif live or now - rec.at >= HK.IDLE_CHECK then
             local c = e:GetCenter()
             local dt = now - rec.at
-            rec.pocket = pocketed(e)
+            -- (an armed one isn't put away: a pocket mark on it is a leftover, its removal event was missed)
+            rec.pocket = pocketed(e) and not rec.armed
             if rec.pocket then
                 rec.thrown = nil
-            elseif not rec.thrown and dt > 0 and (c - rec.pos):Length() / dt > HK.THROW_SPEED then
-                local near = false
-                for _, at in ipairs(spots) do if (c - at):Length() < HK.THROW_REACH then near = true end end
-                if not near then rec.thrown = now end
+            elseif rec.kind == 2 and not live and dt > 0 then
+                if nearHand(c) then
+                    rec.handAt = now
+                elseif rec.handAt and now - rec.handAt < HK.THROW_WINDOW then
+                    local v = c - rec.pos
+                    if math.sqrt(v.x * v.x + v.y * v.y) / dt > HK.THROW_SPEED then rec.thrown = now end
+                end
             end
             if dt > 0 then rec.pos, rec.at = c, now end
             if rec.thrown and now - rec.thrown > HK.THROWN_LIVE and not rec.armed then
@@ -1604,20 +1636,35 @@ function HK.dropGhost(key)
     if g.e and IsValidEntity(g.e) then g.e:Kill() end
 end
 
+-- what one player's grenades may cost us: their game (or a broken one) can't flood ours with effects
+function HK.fxAllowed(from)
+    local now = Time()
+    local b = W.fxBudget[from]
+    if not b then
+        b = { left = HK.FX_BURST, at = now }
+        W.fxBudget[from] = b
+    end
+    b.left = math.min(HK.FX_BURST, b.left + math.max(now - b.at, 0) * HK.FX_RATE)
+    b.at = now
+    if b.left < 1 then return false end
+    b.left = b.left - 1
+    return true
+end
+
 function HK.grenadeMoved(from, id, kind, pos, ang)
     local key = from .. ":" .. id
     local g = W.ghosts[key]
     if not g then
         local count = 0
-        for _ in pairs(W.ghosts) do count = count + 1 end
-        if count >= HK.GHOST_MAX then return end
+        for _, o in pairs(W.ghosts) do if o.from == from then count = count + 1 end end
+        if count >= HK.GHOST_MAX or not HK.fxAllowed(from) then return end
         local def = HK.GRENADES[kind]
         -- (named like the avatars' parts, so main.lua clears one left in a save, and nothing here syncs it)
         local e = SpawnEntityFromTableSynchronous("prop_dynamic_override", { targetname = "amp_pp", model = def.model,
             origin = string.format("%.2f %.2f %.2f", pos.x, pos.y, pos.z), solid = 0 })
         if not e then return end
-        g = { e = e, snaps = {} }
-        local ok, fx = pcall(function() return ParticleManager:CreateParticle(def.glow, PATTACH_ABSORIGIN_FOLLOW, e) end)
+        g = { e = e, snaps = {}, from = from }
+        local ok, fx = pcall(function() return ParticleManager:CreateParticle(def.glow, PATTACH_ABSORIGIN_FOLLOW or 1, e) end)
         if ok then g.fx = fx end
         W.ghosts[key] = g
     end
@@ -1628,6 +1675,7 @@ end
 
 function HK.grenadeGone(from, id, kind, pos)
     HK.dropGhost(from .. ":" .. id)
+    if not HK.fxAllowed(from) then return end
     local def = HK.GRENADES[kind]
     local fx = ParticleManager:CreateParticle(def.boom, PATTACH_CUSTOMORIGIN, nil)
     ParticleManager:SetParticleControl(fx, 0, pos)
@@ -2199,11 +2247,14 @@ local function onPropAudit(ref, pos, ax, ay, az)
     if st and (st.owner or st.remote or Time() < (st.quietUntil or 0) + 3) then return end
     local a = e:GetAngles()
     if (e:GetOrigin() - pos):Length() < 12 and math.abs(angDiff(a.x, ax)) < 15 and math.abs(angDiff(a.y, ay)) < 15
-        and math.abs(angDiff(a.z, az)) < 15 then return end
+        and math.abs(angDiff(a.z, az)) < 15 then
+        if W.auditTries then W.auditTries[e] = nil end   -- (it stayed put: only tries in a row count)
+        return
+    end
     -- Once put right, it's woken and falls onto whatever is under it here. If what it rests on over there
     -- isn't here, it ends up somewhere else again and the next audit would lift it back up: it would keep
     -- popping up and dropping. A few tries, then it's left where physics puts it.
-    W.auditTries = W.auditTries or {}
+    W.auditTries = W.auditTries or setmetatable({}, { __mode = "k" })
     local tries = (W.auditTries[e] or 0) + 1
     W.auditTries[e] = tries
     local was = e:GetOrigin()
@@ -2367,7 +2418,7 @@ function W.Receive(from, kind, a)
     if debugging() and kind ~= "na" and W.logStream("in", kind, ref) then
         -- (look it up without leaving a cached match behind: the log mustn't change what happens)
         local cached = W.refCache[ref]
-        local e = resolve(ref, NPC_TOLERANCE)
+        local e = W.resolveHash(ref, NPC_TOLERANCE)   -- (not resolve: that stamps what it doesn't know)
         W.refCache[ref] = cached
         local p = Entities:GetLocalPlayer()
         local what = "MISSING"
@@ -2394,18 +2445,23 @@ function W.Receive(from, kind, a)
         local class = e and e:GetClassname() or ""
         if class:sub(1, 5) == "item_" and not personalItem(class) and not W.ownItem(class) and not questItem(e) and not held(e) then
             W.suppressItem[ref] = true
+            -- (our own name for it can differ from theirs: what we'd send when it goes)
+            if W.items[e] then W.suppressItem[W.items[e].ref] = true end
             W.props[e] = nil
             if class:sub(1, 15) == "item_item_crate" then
                 -- smashed over there: break ours too, so it drops our supplies instead of just vanishing
-                W.suppressBreak[e] = true
-                DoEntFireByInstanceHandle(e, "Break", "", 0, nil, nil)
+                -- (a bk may have come just before, with the break still on its way)
+                if not W.suppressBreak[e] then
+                    W.suppressBreak[e] = true
+                    DoEntFireByInstanceHandle(e, "Break", "", 0, nil, nil)
+                end
             else
                 e:Kill()
             end
         end
     elseif kind == "bk" then
         local e = resolve(ref)
-        if e and not W.ownItem(e:GetClassname()) then
+        if e and not W.ownItem(e:GetClassname()) and not W.suppressBreak[e] then
             W.suppressBreak[e] = true
             if W.items[e] then W.suppressItem[W.items[e].ref] = true end   -- (a crate: not one we took)
             DoEntFireByInstanceHandle(e, "Break", "", 0, nil, nil)
@@ -2553,7 +2609,7 @@ local function markHeld(e, how)
     if how ~= 0 then
         -- someone else's stream may have had it frozen in our world: it's ours now
         local st = W.props[e]
-        if st and st.remote then releaseRemote(st) end
+        if st and st.remote then releaseRemote(st, true) end
     end
     if how == HELD_HAND and active() then
         trackTaken(e)
@@ -2571,7 +2627,7 @@ local function markHeld(e, how)
     end
 end
 
--- A shared item (ammo, resin, a health pen, a grenade) put in a wrist pocket is taken, like one put in the
+-- A shared item (not supplies: W.ownItem, nor quest items) put in a wrist pocket is taken, like one put in the
 -- backpack: the others lose their copy now, not when we use it. Otherwise theirs, frozen to follow our
 -- hand, drops to the floor under our avatar once our stream stops, for them to take as well (review HIGH-2).
 -- Sent once: when we use it later, the same ref could match another copy lying where this one was.
