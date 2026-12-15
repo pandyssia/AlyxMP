@@ -11,16 +11,17 @@ github.com/Requiem-Software/AlyxMP (GPL-3.0, upstream author "Hiorac") v0.6.2, c
   **this fork's** releases (`Updater.cs`), so an upstream release never replaces the fork's fixes.
 
 ## Docs: what's where
-Each fact has one home; link to it instead of repeating it.
+Each fact has one home; link to it instead of repeating it. All but README.md and PLAYTEST.md are written for agents: keep
+them dense, greppable (real symbol names) and free of history that git already has.
 
 Read first:
 - `docs/VR_IMPROVEMENT_PLAN.md`: each of the user's reports with its cause and status, their decisions, what the next
-  session must confirm, findings (C1, H1...), the four-stage work order and the open work by phase. Work in that order
+  session must confirm, findings (C1, H1..., and the code review's), the four-stage work order and the open work by phase. Work in that order
   unless the user says otherwise.
 - `docs/agent/ARCHITECTURE.md`: how everything works: data path, files, TCP protocol, `[AMP]` verbs, `amp_*` commands,
   world sync and its per-map tables, session behaviors, tracing a report through the logs, tuning constants.
 - `docs/agent/VR_FACTS.md`: what's different in VR, what goes wrong between two worlds, what the sessions taught about
-  the engine, the VR game events, how to read game files and map entities.
+  the engine, what's assumed but unconfirmed, notes on the VR game events, how to read game files and map entities.
 
 Look up when needed:
 - `docs/agent/GAME_REFERENCE.md`: the scripting API, all game events, console commands, engine quirks, with sources.
@@ -29,7 +30,6 @@ Look up when needed:
   interactable that locks itself once done (from the map data).
 - `docs/agent/BLOCKERS.md`: everything that can stand in a player's way, what was wrong and why the rest is fine.
   `devtools/scan_blockers.py` reads it: keep the `## <map>` headings and the names in the tables' first column.
-- `docs/agent/REVIEW_2026-12.md`: what's left of the December 2026 code review: open findings, unconfirmed assumptions.
 - `docs/PLAYTEST.md`: the players' checklist for a session. `devtools/luatest/README.md`: the test harness.
 
 ## The user's setup

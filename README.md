@@ -136,20 +136,11 @@ installer lands in `dist/AlyxMP-Setup.exe`.
 
 ## For developers
 
-- [CLAUDE.md](CLAUDE.md): start here (setup, working rules, how to test).
-- [docs/agent/ARCHITECTURE.md](docs/agent/ARCHITECTURE.md): how the mod, launcher and protocol fit together.
-- [docs/agent/VR_FACTS.md](docs/agent/VR_FACTS.md): what's different in VR, the game's VR events, what the play
-  sessions showed, how to read the game's files.
-- [docs/agent/GAME_REFERENCE.md](docs/agent/GAME_REFERENCE.md): the game's scripting API, events and console
-  commands, with sources.
+- [CLAUDE.md](CLAUDE.md): start here. Setup, working rules, how to test, and what each document is for.
 - [docs/VR_IMPROVEMENT_PLAN.md](docs/VR_IMPROVEMENT_PLAN.md): where each reported problem stands, and what's next.
-- [docs/agent/SCRIPTED_MOMENTS.md](docs/agent/SCRIPTED_MOMENTS.md): every scripted spot in the campaign that can
-  shut out a second player, from the map data.
-- [docs/agent/BLOCKERS.md](docs/agent/BLOCKERS.md): everything that can block a player, and who opens it.
+- [docs/agent/ARCHITECTURE.md](docs/agent/ARCHITECTURE.md): how the mod, launcher and protocol fit together.
 - [devtools/luatest](devtools/luatest/README.md): runs the real mod scripts in two fake connected games, no
   headset needed: `devtools\luatest\run.ps1`.
-- `devtools/ents.py`: prints what a map's doors, buttons and triggers are wired to, read from the game's files
-  (`python -I devtools\ents.py "<HL:Alyx>\game\hlvr\maps\<map>.vpk" <filter>`).
 
 ---
 

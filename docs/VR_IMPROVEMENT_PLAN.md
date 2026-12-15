@@ -92,9 +92,54 @@ menus) relied on NoVR's scripts or a keyboard, and failed silently in VR.
 | **L2** | No tests, no debug log | Built |
 | **L3** | VR/NoVR differences weren't written down | [agent/VR_FACTS.md](agent/VR_FACTS.md) |
 
-**From the code review** ([agent/REVIEW_2026-12.md](agent/REVIEW_2026-12.md)), still open: props left frozen after a
-reload (MEDIUM-2), world events lost during a guest's load (MEDIUM-4), `settleAnim`'s assumptions (MEDIUM-8), and
-LOW-2 to LOW-5 and LOW-7.
+### From the code review (December 2026)
+
+The code and docs cite these as "review HIGH-1" and so on. The original, with its evidence:
+`git show 8a1d32d:docs/agent/REVIEW_2026-12.md`.
+
+| # | Finding | Status |
+|---|---|---|
+| CRITICAL-1 | `trigger_multiple`/`trigger_look` replayed everywhere with the local player as `!activator` | Fixed: not shared |
+| HIGH-1 | `amp_held` marks go stale and are saved | Fixed: swept |
+| HIGH-2 | Pocketing a shared item left the other player a copy | Fixed: `pg` when pocketed |
+| HIGH-3 | Held-back triggers against the enemy audit (ghost kills, resyncs) | Fixed: ambush list, audit guards |
+| HIGH-4 | "Go to them" skipped held-back triggers | Fixed: they fire after the teleport |
+| HIGH-5 | The rate limiter dropped one-off events and could disconnect a guest | Fixed: separate allowances |
+| HIGH-6 | The guest's station canister | Settled: never copied or moved |
+| MEDIUM-1 | Backpack clips matched clips on the floor | Settled: supplies aren't synced |
+| **MEDIUM-2** | Props left frozen after a load | **Open** |
+| MEDIUM-3 | Quest copies moved items too often | Settled: never one the player has had in hand |
+| **MEDIUM-4** | World events lost during a guest's load | **Open** |
+| MEDIUM-5 | A replayed lift button moved your lift without you | Fixed: `HK.leftBehind` |
+| MEDIUM-6 | The debug log was heavy | Fixed: streamed kinds thinned |
+| MEDIUM-7 | Different builds could join each other | Fixed: protocol bumped, builds compared on joining |
+| **MEDIUM-8** | `settleAnim`'s assumptions | **Open** |
+| LOW-1 | Pending triggers fired in arbitrary order | Fixed: oldest first |
+| **LOW-2, 3, 4, 5, 7** | Below | **Open** |
+| LOW-6 | Docs were stale | Fixed |
+
+The open ones:
+- **MEDIUM-2** (plausible). Following a remote prop calls `DisableMotion`, remembered only in `W.props`, which every map
+  load and `script_reload_code` empties. A host save made while a guest moves a prop would keep it frozen, hanging in the
+  air in every world loaded from it. Unconfirmed: that `DisableMotion` survives a save. Fix: set an `amp_frz` attribute
+  when freezing, clear it on release, and in `W.Start` call `EnableMotion` on whatever still has it.
+- **MEDIUM-4** (confirmed in the code). World messages sent to a guest between the host's save and the guest's `ready` are
+  lost: a duplicate item, a live enemy, a shut door. Fix: buffer them from the `SyncRequest` and replay them as `J` lines,
+  as `pendingJournal` does.
+- **MEDIUM-8** (needs the log's "settled at"). `settleAnim` takes `GetCycle()` as the completion value and as `Position`,
+  but the class also has `PositionInverted`, `PositionInitialLimitsRemap` and `PositionRaw`. It fires `Position` with
+  `ent_fire_output <name>`, which hits every entity of that name and runs a frame later, after the completion that locks
+  the crank. Fix: `e:FireOutput("Position", nil, e, v, 0)`, then check the door follows.
+- **LOW-2.** `Lan.cs`: an exception other than `SocketException`/`ObjectDisposedException` in the listener thread ends the
+  launcher, and a persistent `SocketException` spins; overlapping `Announce` calls share the static `sender`; `games` has
+  no size cap.
+- **LOW-3.** `Updater.cs` installs without a hash check when GitHub gives no digest: refuse instead.
+- **LOW-4.** LAN announcements are unauthenticated: any device on the network can list a fake game, and a guest who joins
+  it loads that "host's" save. Show the host's address in the list. The installer could also add the firewall rules (UDP
+  27421, TCP 27420): the prompt appears on the desktop while the players are in VR.
+- **LOW-5.** `nearTrigger` ignores the trigger's rotation, so a yawed brush's box is wrong. Small impact: the engine fires
+  the trigger itself when the player walks in.
+- **LOW-7.** `held()` creates closures and runs `pcall` for every prop it checks: cache the hand handles once per frame.
 
 ---
 

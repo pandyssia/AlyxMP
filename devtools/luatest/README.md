@@ -97,5 +97,11 @@ Russell's lab entrance built that way).
   `player_stored_item_in_itemholder`, `grabbity_glove_catch`) and optional parenting to a hand; how the real game
   parents held items is unverified (see `docs/agent/VR_FACTS.md`).
 - The launcher (C#) isn't covered here. See CLAUDE.md for checking it by loading the built exe.
+- `FireOutput` calls redirected hooks synchronously; the real engine's run later. Map connections, where the trapping
+  happens, exist only if a test adds `F.connect`. `Disable`, `Lock` and the like are only counted, not done.
+- No save and load: what persists in a save (attributes, `DisableMotion`, parenting) is never exercised.
+- No touch simulation: triggers never fire on their own when a player walks in, so native against replayed isn't tested.
+- Events always fire, and on time: no "event never came" or "a frame late" unless a test leaves it out.
+- The relay always delivers: a message the launcher's validation or rate limits would drop still arrives.
 - Timers: the mod's World scans use `Time()`; step size 1/30 s is coarser than a 90 Hz VR frame.
 - A fix that works here still needs the user's two-headset LAN session.

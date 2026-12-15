@@ -50,8 +50,6 @@ Where the campaign has these: [SCRIPTED_MOMENTS.md](SCRIPTED_MOMENTS.md) and [BL
   (`ApplyAbsVelocityImpulse`, `W.settle`).
 - `GetHandAttachment()` is the gun or tool in the hand, but can report the multitool while the player is shooting the
   pistol: look for guns near the hands too.
-- `item_pickup`, `item_released` and `player_stored_item_in_itemholder` carry `item` and `item_name`;
-  `player_removed_item_from_itemholder` carries only `item`.
 - The gun's `prop_handpose` fires `OnHandPosed` whenever it's held.
 - The game console drops a command over ~512 characters and cuts one past 64 words.
 - `npc_bullseye`'s `spawnflags` given as a Lua number is rejected ("No conversion from float64 to uint"): pass integer
@@ -59,36 +57,38 @@ Where the campaign has these: [SCRIPTED_MOMENTS.md](SCRIPTED_MOMENTS.md) and [BL
 - Names come without the compiler's `[PR#]` marker in the game (`=4075_portaloo_door@...`).
 - The other warnings in a session's log (missing old weapon models and scripts, fog lights, captions) are the game's.
 
+## Assumed, not confirmed
+Check these against a session's log, or in the game, before building on them.
+- The item events fire reliably, with the item near the hands (`HELD_FIND` 72, `POCKET_FIND` 140). The engine's "has been
+  deleted while in the wrist pocket" line in console.log shows directly if pockets still break.
+- What happens to an item in the hand across a save and load (stays, or drops).
+- `FireOutput` on a *disabled* trigger still runs its connections, and redirected hooks run on `FireOutput` (echo
+  suppression depends on it).
+- Batteries and vials fitted into a combine console are parented, so quest copies leave them alone. (Confirmed: a power
+  unit's battery is killed instead.)
+- `GetCycle()` is the completion value, and `Position` the cycle (review MEDIUM-8).
+- `GetBoundingMins/Maxs` don't follow the entity's rotation.
+- A shot's trace starts 4 units past the muzzle and ignores only the player: it could hit their own hand or gun.
+
 ## HL:Alyx VR game events
-From `hlvr/pak01_dir.vpk:resource/game.gameevents`; the full list is in GAME_REFERENCE.md, section 5. Listen with
+From `hlvr/pak01_dir.vpk:resource/game.gameevents`; every event's fields are in
+GAME_REFERENCE.md, section 5; here is only what the fields don't say. Listen with
 `ListenToGameEvent(name, fn, nil)`; the mod's own wrapper is `listen()` in main.lua.
 
-| Event | Fields |
+| Events | Notes |
 |---|---|
-| `item_pickup` | userid, item (class), item_name, wasparentedto, vr_tip_attachment, otherhand_vr_tip_attachment, controller_type |
-| `item_released` | userid, item, item_name, vr_tip_attachment |
-| `item_attachment` | userid, item |
-| `grabbity_glove_pull` | userid, item, item_name, **entindex**, hand_is_primary, vr_tip_attachment, wasparentedto |
-| `grabbity_glove_catch` | userid, **entindex**, item, hand_is_primary, vr_tip_attachment |
-| `player_stored_item_in_itemholder` | userid, item, item_name (wrist pocket) |
-| `player_removed_item_from_itemholder` | userid, item, vr_tip_attachment |
-| `player_drop_ammo_in_backpack` | userid, ammotype |
-| `player_drop_resin_in_backpack`, `player_retrieved_backpack_clip` | userid |
-| `player_health_pen_used`, `player_armed_grenade` | userid (the armed event sits by the pin grenades' `ArmGrenade` in server.dll; unconfirmed for Xen ones) |
-| `player_using_healthstation` | userid |
-| `health_station_open`, `game_saved` | (none) |
-| `player_teleport_finish` | userid, positionX/Y/Z, map_name |
-| `player_gestured` | userid, item |
-| `player_covered_mouth`, `close_to_blindzombie` | userid (Jeff's chapter) |
-| `player_grabbed_by_barnacle`, `player_released_by_barnacle` | userid (not which barnacle; `npc_barnacle` has a `LetGo` input) |
-| `player_grabbed_ladder`, `player_continuous_mantle_finish`, `player_continuous_jump_finish` | userid |
-| `player_looking_at_wristhud` | userid |
-| `player_upgraded_weapon` | weapon (class), num_upgrades (a count, not which) |
-| `primary_hand_changed` | is_primary_left |
-| `save_game_loaded` | sub_directory |
+| `item_pickup`, `item_released`, `item_attachment` | `item` is the class name, `item_name` may be empty |
+| `grabbity_glove_pull`, `grabbity_glove_catch` | These and `physgun_pickup` are the only ones here with an `entindex` |
+| `player_stored_item_in_itemholder`, `player_removed_item_from_itemholder` | The wrist pockets; the second has no `item_name` |
+| `player_drop_ammo_in_backpack`, `player_drop_resin_in_backpack`, `player_retrieved_backpack_clip` | `ammotype`: "Pistol", "SMG1", "Buckshot" or "AlyxGun"; some builds may spell it `ammoType` |
+| `player_armed_grenade` | Sits by the pin grenades' `ArmGrenade` in server.dll; unconfirmed for Xen ones |
+| `player_health_pen_used`, `player_using_healthstation`, `health_station_open` | Don't say which pen or station |
+| `player_grabbed_by_barnacle`, `player_released_by_barnacle` | Don't say which barnacle; `npc_barnacle` has a `LetGo` input |
+| `player_upgraded_weapon` | `num_upgrades` is a count, not which |
+| `player_covered_mouth`, `close_to_blindzombie` | Jeff's chapter |
+| `player_teleport_finish`, `player_gestured`, `player_grabbed_ladder`, `player_continuous_mantle_finish`, `player_looking_at_wristhud`, `primary_hand_changed` | Not used yet; the plan's open phases want them |
 
-Only the glove events and `physgun_pickup` carry `entindex`. For the others, find the entity of class `item` (and
-`item_name`, if set) nearest the VR hand.
+For an event without an `entindex`, find the entity of class `item` (and `item_name`, if set) nearest the VR hand.
 
 **What AlyxLib settles about them** (github.com/FrostSource/alyxlib, the main community VR scripting library):
 - `physgun_pickup` fires in VR, in the same frame as `item_pickup`, and names the exact entity. Pickup and release are
@@ -96,7 +96,6 @@ Only the glove events and `physgun_pickup` carry `entindex`. For the others, fin
 - `vr_tip_attachment`: 1 = primary hand, 2 = secondary. Primary hand: convar `hlvr_left_hand_primary`.
 - A stored item is the last one let go of; a removed one is inferred from what a hand then holds.
 - The wrist pocket holder is `hlvr_hand_item_holder`, a child of the hand (or of the HMD avatar in one-handed mode).
-- `ammotype`: "Pistol" | "SMG1" | "Buckshot" | "AlyxGun"; some builds may spell the field `ammoType`.
 - Not covered: whether the engine parents a held or pocketed item. Valve's API has no method that returns one.
 
 ## Upgrades and resources

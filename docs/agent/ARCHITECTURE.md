@@ -1,8 +1,8 @@
 # AlyxMP architecture reference (for agents)
 
 How the fork works now. `git diff 8468542` shows what it changed from upstream v0.6.2. Find things by the quoted symbol;
-line numbers aren't given because they drift. "Review HIGH-1" and the like are in
-[REVIEW_2026-12.md](REVIEW_2026-12.md), "C3" and phases in [the plan](../VR_IMPROVEMENT_PLAN.md).
+line numbers aren't given because they drift. Finding numbers ("C3",
+"review HIGH-1") and phases are in [the plan](../VR_IMPROVEMENT_PLAN.md).
 
 ## Model in one paragraph
 There is no engine netcode. Each player runs a full single-player Half-Life: Alyx. In-game Lua (VScript) reports local
