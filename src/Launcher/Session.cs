@@ -599,7 +599,7 @@ namespace AlyxMP
                 var f = Text(body).Split('\t');
                 if (f.Length < 4 || f[0] != Proto.ToString())
                 {
-                    Reject(conn, $"Version mismatch - the host is running Alyx MP {ModFiles.Label}. Update to the same version.");
+                    Reject(conn, $"Version mismatch - the host is running AlyxMP {ModFiles.Label}. Update to the same version.");
                     return;
                 }
                 if (nonce == null || !JoinProof.Same(f[3], JoinProof.Proof(joinCode, password, nonce, Proto)))
@@ -1628,7 +1628,7 @@ namespace AlyxMP
             {
                 if (server != null && (now - connectedAt).TotalSeconds > 12)
                 {
-                    Log?.Invoke("The host didn't let us in - it may be running another version of Alyx MP.");
+                    Log?.Invoke("The host didn't let us in - it may be running another version of AlyxMP.");
                     DoStop();
                     Fail("The host didn't let you in - see the log");
                 }

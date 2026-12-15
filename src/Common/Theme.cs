@@ -172,9 +172,29 @@ namespace AlyxMP
             box.ScrollToCaret();
         }
 
-        public static ProgressBar Progress()
+    }
+
+    /// <summary>A progress bar in the theme's colors (Windows draws its own in green). Value is 0 to 1000.</summary>
+    sealed class ThemeProgress : Control
+    {
+        int value;
+
+        public ThemeProgress()
         {
-            return new ProgressBar { Style = ProgressBarStyle.Continuous, Minimum = 0, Maximum = 1000 };
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+            TabStop = false;
+        }
+
+        public int Value
+        {
+            get => value;
+            set { this.value = Math.Max(0, Math.Min(1000, value)); Invalidate(); }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            e.Graphics.Clear(Theme.Field);
+            using (var b = new SolidBrush(Theme.Accent)) e.Graphics.FillRectangle(b, 0, 0, (int)((long)Width * value / 1000), Height);
         }
     }
 

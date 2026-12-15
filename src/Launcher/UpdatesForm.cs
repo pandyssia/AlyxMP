@@ -55,7 +55,7 @@ namespace AlyxMP
             var autoHint = Theme.Label("Installs new versions by itself when the game isn't running.", Theme.Ui, Theme.Muted);
             autoHint.Location = new Point(40, 382);
 
-            var close = Theme.Button("Close");
+            var close = Theme.Button("CLOSE");
             close.SetBounds(460, 412, 100, 32);
             close.Click += (s, e) => Close();
             Controls.AddRange(new Control[] { title, status, logFrame, auto, autoHint, close });

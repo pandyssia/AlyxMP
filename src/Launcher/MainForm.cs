@@ -135,9 +135,9 @@ namespace AlyxMP
                 }
             });
 
-            AddLog($"Alyx MP {ModFiles.Label} - Half-Life: Alyx at {hla}", Theme.Muted);
+            AddLog($"AlyxMP {ModFiles.Label} - Half-Life: Alyx at {hla}", Theme.Muted);
             if (!ModFiles.ModInstalled(hla))
-                AddLog("The mod's game files are missing. Run AlyxMP-Setup.exe again.", Theme.Bad);
+                AddLog("AlyxMP's game files are missing. Run AlyxMP-Setup.exe again.", Theme.Bad);
             RefreshState();
             Shown += (s, e) =>
             {
@@ -330,7 +330,7 @@ namespace AlyxMP
                 c.MouseEnter += (s, e) => debugBox.BackColor = Color.FromArgb(84, 85, 79);
                 c.MouseLeave += (s, e) => debugBox.BackColor = Theme.PanelHi;
             }
-            foreach (var c in new Control[] { debugBox, debugCheck }) tips.SetToolTip(c, "Records everything the mod syncs in the game's console log, for bug reports. " +
+            foreach (var c in new Control[] { debugBox, debugCheck }) tips.SetToolTip(c, "Records everything AlyxMP syncs in the game's console log, for bug reports. " +
                 "Takes effect the next time you launch.");
             saveLogsButton.SetBounds(290, 34, 126, 36);
             saveLogsButton.Click += (s, e) => SaveLogs();
@@ -545,7 +545,7 @@ namespace AlyxMP
         {
             if (!g.Compatible)
             {
-                AddLog($"{g.Host.Replace('_', ' ')} is running a different version of Alyx MP - you both need the same one.", Theme.Bad);
+                AddLog($"{g.Host.Replace('_', ' ')} is running a different version of AlyxMP - you both need the same one.", Theme.Bad);
                 return;
             }
             joinBox.Text = g.Address;
@@ -613,7 +613,7 @@ namespace AlyxMP
             if (GamePaths.GameRunning())
             {
                 if (!game.Connected)
-                    AddLog("Half-Life: Alyx is already running but wasn't started from here, so the mod can't talk to it. Close the game and press Launch.", Theme.Bad);
+                    AddLog("Half-Life: Alyx is already running but wasn't started from here, so AlyxMP can't talk to it. Close the game and press Launch.", Theme.Bad);
                 else
                     AddLog("The game is already running.", Theme.Muted);
                 return;
@@ -772,7 +772,7 @@ namespace AlyxMP
                         updateError = null;
                         var found = Updater.Newer(list);
                         if (found != null && (newer == null || found.Version != newer.Version))
-                            AddLog($"Alyx MP v{found.Version} is out." + (settings.AutoUpdate
+                            AddLog($"AlyxMP v{found.Version} is out." + (settings.AutoUpdate
                                 ? " It installs by itself once the game is closed and you're not in a session."
                                 : " Press Update at the top to install it."), Theme.Accent);
                         newer = found;
@@ -824,7 +824,7 @@ namespace AlyxMP
             updating = true;
             updateButton.Enabled = false;
             updateLabel.Text = $"DOWNLOADING v{r.Version}...";
-            AddLog($"Downloading Alyx MP v{r.Version}...", Theme.Muted);
+            AddLog($"Downloading AlyxMP v{r.Version}...", Theme.Muted);
             try
             {
                 var setup = await Updater.Download(r, pct => Ui(() =>
@@ -856,10 +856,10 @@ namespace AlyxMP
                 return late ? ("Game not linked", "Close it, launch it from here", Theme.Bad)
                     : ("Game is starting", "Waiting for the game...", Theme.Text);
             if (!ready)
-                return late ? ("Mod not loaded", "Run AlyxMP-Setup again", Theme.Bad)
-                    : ("Game is running", "Waiting for the mod...", Theme.Text);
+                return late ? ("AlyxMP not loaded", "Run AlyxMP-Setup again", Theme.Bad)
+                    : ("Game is running", "Waiting for AlyxMP...", Theme.Text);
             if (modVersion != ModFiles.Version)
-                return ("Wrong mod version", "Run AlyxMP-Setup again", Theme.Bad);
+                return ("Wrong AlyxMP version", "Run AlyxMP-Setup again", Theme.Bad);
             return ("Game is running", map == null || map == "startup" ? "Main menu" : map, Theme.Good);
         }
 

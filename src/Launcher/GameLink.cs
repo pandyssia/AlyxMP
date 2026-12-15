@@ -155,7 +155,7 @@ namespace AlyxMP
                     ModReady = p.Length > 4 && p[4] == "1";
                     IsVR = p.Length > 3 && p[3] == "1";
                     if (p[0] != Session.Proto.ToString())
-                        Log?.Invoke($"The game is running mod protocol {p[0]} but this launcher speaks {Session.Proto} - reinstall Alyx MP.");
+                        Log?.Invoke($"The game is running AlyxMP protocol {p[0]} but this launcher speaks {Session.Proto} - reinstall AlyxMP.");
                     StatusChanged?.Invoke();
                     Hello?.Invoke(Map);
                     if (ModReady) MapReady?.Invoke(Map);
@@ -190,7 +190,7 @@ namespace AlyxMP
                     Transition?.Invoke();
                     break;
                 case "err":
-                    Log?.Invoke("[mod] " + rest);
+                    Log?.Invoke("[AlyxMP] " + rest);
                     break;
                 case "menu":
                     Menu?.Invoke(p[0] == "1");
@@ -218,7 +218,7 @@ namespace AlyxMP
             lastRepair = DateTime.UtcNow;
             if (!ModFiles.ModInstalled(hla))
             {
-                Log?.Invoke("Alyx MP's game files are missing - run the installer again.");
+                Log?.Invoke("AlyxMP's game files are missing - run the installer again.");
                 return;
             }
             vcon.Send("script_reload_code alyxmp/main");

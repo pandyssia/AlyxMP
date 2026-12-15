@@ -71,11 +71,11 @@ namespace AlyxMP
                 modStart = 0.9;
             }
 
-            Step(modStart, "Installing Alyx Multiplayer...");
+            Step(modStart, "Installing AlyxMP...");
             var written = ExtractPayload(hla);
-            Log?.Invoke($"  {written} mod files installed");
+            Log?.Invoke($"  {written} AlyxMP files installed");
 
-            Step(modStart + (1 - modStart) * 0.6, "Hooking the mod into the game...");
+            Step(modStart + (1 - modStart) * 0.6, "Adding AlyxMP to the game...");
             ModFiles.EnsureHook(hla);
             if (ModFiles.NoVRInstalled(hla))
             {
@@ -90,7 +90,7 @@ namespace AlyxMP
             if (o.DesktopShortcut)
                 TryShortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), ShortcutName), exe);
 
-            Step(1, "Done! Alyx Multiplayer is installed.");
+            Step(1, "Done! AlyxMP is installed.");
         }
 
         int ExtractPayload(string hla)
@@ -202,7 +202,7 @@ namespace AlyxMP
             if (!GamePaths.IsValidHla(hla)) throw new InvalidOperationException("That folder doesn't contain Half-Life: Alyx.");
             EnsureNotRunning();
 
-            Step(0.1, "Removing Alyx Multiplayer...");
+            Step(0.1, "Removing AlyxMP...");
             List<string> novrFiles = null;
             if (removeNoVR && File.Exists(ModFiles.NoVRFileList(hla)))
                 novrFiles = File.ReadAllLines(ModFiles.NoVRFileList(hla)).Where(l => l.Trim().Length > 0).ToList();

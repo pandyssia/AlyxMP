@@ -11,15 +11,15 @@ namespace AlyxMP
     sealed class InstallerForm : Form
     {
         readonly TextBox dirBox = Theme.TextBox();
-        readonly Button browseButton = Theme.Button("Browse...");
+        readonly Button browseButton = Theme.Button("BROWSE");
         readonly Label dirStatus = Theme.Label("", Theme.UiBold);
         // (this build is for VR: it never installs HLA NoVR, the no-headset mode; uninstall still offers to
         // remove a NoVR that's there)
         readonly CheckBox shortcutCheck = Theme.Check("Create a desktop shortcut", true);
         readonly Button installButton = Theme.Button("INSTALL", true);
-        readonly Button uninstallButton = Theme.Button("Uninstall");
-        readonly ProgressBar progress = Theme.Progress();
-        readonly Label progressLabel = Theme.Label("", Theme.Ui, Theme.Muted);
+        readonly Button uninstallButton = Theme.Button("UNINSTALL");
+        readonly ThemeProgress progress = new ThemeProgress();
+        readonly Label progressLabel = Theme.Label("Ready", Theme.Ui, Theme.Muted);
         readonly RichTextBox logBox = Theme.LogBox();
         CancellationTokenSource cancel;
         bool busy;
@@ -36,38 +36,41 @@ namespace AlyxMP
             StartPosition = FormStartPosition.CenterScreen;
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (Exception) { }
 
+            // the same look as the launcher: version at the top right, a status line, everything in boxes
             var title = Theme.Label("ALYX MULTIPLAYER", Theme.Title, Theme.Accent);
-            title.Location = new Point(18, 12);
-            var sub = Theme.Label("SETUP  v" + ModFiles.Label, Theme.UiBold, Theme.Muted);
-            sub.Location = new Point(400, 34);
-            var blurb = Theme.Label("Adds online co-op to Half-Life: Alyx. Host a game, your friends join, and you play the\r\ncampaign together - everyone shows up as Alyx.", Theme.Ui, Theme.Text);
-            blurb.Location = new Point(22, 62);
-            Controls.AddRange(new Control[] { title, sub, blurb });
+            title.Location = new Point(18, 10);
+            var version = Theme.Label("v" + ModFiles.Label, Theme.Ui, Theme.Muted);
+            version.AutoSize = false;
+            version.TextAlign = ContentAlignment.TopRight;
+            version.SetBounds(470, 14, 150, 18);
+            var sub = Theme.Label("Setup - play the Half-Life: Alyx campaign together in VR", Theme.UiBold, Theme.Muted);
+            sub.Location = new Point(18, 58);
+            Controls.AddRange(new Control[] { title, version, sub });
 
-            var folder = Theme.Section("Half-Life: Alyx folder", new Rectangle(20, 104, 600, 84));
-            dirBox.SetBounds(14, 30, 470, 22);
+            var folder = Theme.Section("Half-Life: Alyx folder", new Rectangle(20, 92, 600, 100));
+            dirBox.SetBounds(14, 36, 450, 22);
             dirBox.TextChanged += (s, e) => CheckDir();
-            browseButton.SetBounds(492, 28, 94, 26);
+            browseButton.SetBounds(476, 29, 110, 36);
             browseButton.Click += (s, e) => Browse();
-            dirStatus.Location = new Point(14, 60);
+            dirStatus.Location = new Point(14, 72);
             folder.Controls.AddRange(new Control[] { dirBox, browseButton, dirStatus });
-            Controls.Add(folder);
 
-            var options = Theme.Section("Options", new Rectangle(20, 198, 600, 56));
-            shortcutCheck.Location = new Point(14, 28);
-            options.Controls.Add(shortcutCheck);
-            Controls.Add(options);
-
-            installButton.SetBounds(20, 266, 460, 44);
+            var install = Theme.Section("Install", new Rectangle(20, 202, 600, 130));
+            shortcutCheck.Location = new Point(14, 30);
+            installButton.SetBounds(14, 60, 450, 56);
             installButton.Click += (s, e) => OnInstallClicked();
-            uninstallButton.SetBounds(490, 266, 130, 44);
+            uninstallButton.SetBounds(476, 60, 110, 56);
             uninstallButton.Click += (s, e) => OnUninstallClicked();
-            progress.SetBounds(20, 322, 600, 14);
-            progressLabel.Location = new Point(20, 340);
-            logBox.SetBounds(20, 360, 600, 82);
-            Controls.AddRange(new Control[] { installButton, uninstallButton, progress, progressLabel, logBox });
+            install.Controls.AddRange(new Control[] { shortcutCheck, installButton, uninstallButton });
 
-            Theme.ScaleLayout(this, new Size(640, 456));
+            var log = Theme.Section("Log", new Rectangle(20, 342, 600, 190));
+            progressLabel.Location = new Point(10, 28);
+            progress.SetBounds(10, 48, 580, 10);
+            logBox.SetBounds(10, 66, 580, 114);
+            log.Controls.AddRange(new Control[] { progressLabel, progress, logBox });
+            Controls.AddRange(new Control[] { folder, install, log });
+
+            Theme.ScaleLayout(this, new Size(640, 552));
 
             dirBox.Text = presetDir ?? GamePaths.FindHla() ?? "";
             CheckDir();
@@ -84,7 +87,7 @@ namespace AlyxMP
             bool ok = GamePaths.IsValidHla(dir);
             if (ok)
             {
-                dirStatus.Text = $"Found Half-Life: Alyx (build {GamePaths.BuildId(dir)})" + (ModFiles.ModInstalled(dir) ? " - Alyx MP is already installed, Install updates it" : "");
+                dirStatus.Text = $"Found Half-Life: Alyx (build {GamePaths.BuildId(dir)})" + (ModFiles.ModInstalled(dir) ? " - AlyxMP is installed" : "");
                 dirStatus.ForeColor = Theme.Good;
             }
             else
@@ -93,7 +96,9 @@ namespace AlyxMP
                 dirStatus.ForeColor = Theme.Bad;
             }
             uninstallButton.Enabled = ok && !busy && (ModFiles.ModInstalled(dir) || Directory.Exists(ModFiles.LauncherDir(dir)));
-            if (!installed) installButton.Enabled = ok && !busy;
+            if (installed) return;
+            installButton.Enabled = ok && !busy;
+            installButton.Text = ok && ModFiles.ModInstalled(dir) ? "UPDATE" : "INSTALL";
         }
 
         void Browse()
@@ -108,10 +113,8 @@ namespace AlyxMP
         bool EnsureWritable(string dir)
         {
             if (InstallerCore.CanWrite(GamePaths.Hlvr(dir))) return true;
-            var answer = MessageBox.Show(this,
-                "Setup needs administrator rights to write to this folder. Restart setup as administrator?",
-                "Alyx Multiplayer Setup", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
-            if (answer == DialogResult.Yes)
+            if (ConfirmForm.Ask(this, "Restart as administrator?", "Setup needs administrator rights to write to this folder.",
+                    "YES, RESTART"))
             {
                 try
                 {
@@ -140,7 +143,7 @@ namespace AlyxMP
             {
                 if (!ok) return;
                 installed = true;
-                installButton.Text = "PLAY - OPEN ALYX MULTIPLAYER";
+                installButton.Text = "OPEN ALYX MULTIPLAYER";
                 installButton.Enabled = true;
                 // updating from the launcher: straight back to it
                 if (update) OnInstallClicked();
@@ -151,12 +154,11 @@ namespace AlyxMP
         {
             var dir = Dir;
             if (!GamePaths.IsValidHla(dir)) return;
-            if (MessageBox.Show(this, "Remove Alyx Multiplayer from Half-Life: Alyx?", "Uninstall", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
-                return;
+            if (!ConfirmForm.Ask(this, "Remove AlyxMP?", "Half-Life: Alyx goes back to how it was. Your saves stay.", "YES, REMOVE")) return;
             bool removeNoVR = ModFiles.NoVRInstalled(dir) &&
-                MessageBox.Show(this, "Also remove HLA NoVR?", "Uninstall", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
+                ConfirmForm.Ask(this, "Also remove HLA NoVR?", "It's the mode for playing without a headset.", "YES, REMOVE", "NO, KEEP IT");
             if (!EnsureWritable(dir)) return;
-            Run(core => core.Uninstall(dir, removeNoVR), ok => { installed = false; installButton.Text = "INSTALL"; });
+            Run(core => core.Uninstall(dir, removeNoVR), ok => { installed = false; CheckDir(); });
         }
 
         void Run(Action<InstallerCore> work, Action<bool> done)
@@ -169,7 +171,7 @@ namespace AlyxMP
             core.Log += msg => Ui(() => AddLog(msg, Theme.Text));
             core.Progress += (f, text) => Ui(() =>
             {
-                progress.Value = Math.Max(0, Math.Min(1000, (int)(f * 1000)));
+                progress.Value = (int)(f * 1000);
                 progressLabel.Text = text;
             });
             Task.Run(() =>
@@ -205,7 +207,7 @@ namespace AlyxMP
         {
             if (busy)
             {
-                if (MessageBox.Show(this, "Setup is still working. Cancel it?", "Alyx Multiplayer Setup", MessageBoxButtons.YesNo) != DialogResult.Yes)
+                if (!ConfirmForm.Ask(this, "Cancel setup?", "It's still working. If you stop now, run it again before you play.", "YES, CANCEL", "NO, KEEP GOING"))
                 {
                     e.Cancel = true;
                     return;
