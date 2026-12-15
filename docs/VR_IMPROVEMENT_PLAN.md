@@ -244,7 +244,7 @@ free, and wrist pockets must never be restored by script. What a script can read
 | Gun upgrades | `gu`: the upgrade models on the gun in hand and where, shown on the avatar's pistol and shotgun | That they sit right |
 | Gear filter | Nothing on a player's own gun or hands sends a use (the gun's hand-pose helper did, 35 times) | |
 | LAN | **LAN: Auto/On/Off**, timing switched live, the host deciding for guests; separate allowances for streamed and one-off world messages (HIGH-5) | Seen working (on at 0 ms) |
-| Launcher | **Games on your network**, the teleport/stuck/save/checkpoint buttons, **Debug log**, **Save logs** (without the controller spam), no NoVR options, the fork's updater | Seen working (list, buttons, logs) |
+| Launcher | **Games on your network**, large in-game buttons for the host or the guest, confirmations, no chat or **Save now**, **Debug log**, **Save logs** (without the controller spam), no NoVR options, the fork's updater | Seen working (list, buttons, logs) |
 | Debug log | `-ampdebug`: every world message, VR item event, held mark, held trigger, station event, gun switch; streamed kinds at most once per object every 2 s (MEDIUM-6) | Seen working |
 | Frame budget | The heavy scans run at most one per frame | Frame times not measured |
 | Protocol | 7: older builds can't join | |

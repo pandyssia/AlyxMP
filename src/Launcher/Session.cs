@@ -196,7 +196,6 @@ namespace AlyxMP
         public void Host(string name, int port, string pw, string code) => Post(() => DoHost(name, port, pw, code));
         public void Join(string name, string address, string pw) => Post(() => DoJoin(name, address, pw));
         public void Stop() => Post(DoStop);
-        public void SendChat(string text) => Post(() => DoChat(text));
         public void Resync() => Post(DoResync);
         /// <summary>Save from the in-game menu: the host saves; a guest asks the host to.</summary>
         public void SaveGame() => Post(DoSaveGame);
@@ -1346,20 +1345,6 @@ namespace AlyxMP
 
         // ------------------------------------------------------------------ UI actions
 
-        void DoChat(string raw)
-        {
-            var text = Clean.Chat(raw);
-            if (!Active || text.Length == 0) return;
-            if (text.StartsWith("/"))
-            {
-                RunCommand(text.ToLowerInvariant());
-                return;
-            }
-            ShowChat(myName, text);
-            if (IsHost) Broadcast(Msg.Chat, $"{MyId}\t{text}");
-            else server?.Send(Msg.Chat, text);
-        }
-
         static readonly string[] CommandHelp =
         {
             "/tp <player> to <player>  -  teleport anyone to anyone (\"me\" works as a name)",
@@ -1368,7 +1353,7 @@ namespace AlyxMP
             "/checkpoint  -  everyone back to the host's last checkpoint",
         };
 
-        /// <summary>Chat commands typed here (in the launcher or with Y in game).</summary>
+        /// <summary>The commands behind the launcher's buttons (once typed in its chat, which is gone).</summary>
         void RunCommand(string cmd)
         {
             var verb = cmd.Split(' ')[0].ToLowerInvariant();
@@ -1376,7 +1361,7 @@ namespace AlyxMP
             {
                 case "/stuck":
                     // load the host's current world (where they are in the story) and stand next to them
-                    if (IsHost) Note("You're the host - everyone else follows your world. Use /checkpoint to restart from the last checkpoint.");
+                    if (IsHost) Note("You're the host - everyone else follows your world. Use Restart checkpoint to go back to the last one.");
                     else
                     {
                         Note("Bringing you into the host's world...");
@@ -1484,7 +1469,7 @@ namespace AlyxMP
             var whoMap = who.IsLocal ? game.Map : who.Map;
             if (whoMap != dest.Map)
             {
-                Reply(asking, $"{who.Name.Replace('_', ' ')} and {to.Name.Replace('_', ' ')} are on different levels - {who.Name.Replace('_', ' ')} can type /stuck to come to the host.");
+                Reply(asking, $"{who.Name.Replace('_', ' ')} and {to.Name.Replace('_', ' ')} are on different levels - {who.Name.Replace('_', ' ')} can press Reload host's world to come to the host.");
                 return;
             }
             var spot = $"{Clean.F(dest.X)} {Clean.F(dest.Y)} {Clean.F(dest.Z)} {Clean.F(dest.Yaw)}";

@@ -52,8 +52,10 @@ without a headset through HLA NoVR; this fork drops that option and fixes what g
 - **LAN mode**, switched on automatically when everyone's ping is LAN-like: other players are shown closer to
   live, with more frequent updates. The host decides, and guests follow.
 - Knocking over a pile of boxes can no longer crowd out pickups and triggers, or disconnect a guest.
-- **Buttons instead of console commands**, since you can't type in a headset: **Go to them**, **Bring here**,
-  **I'm stuck**, **Save now**, **Bring everyone here**, **Restart checkpoint**.
+- **Big buttons instead of console commands**, since you can't type in a headset. In a session the launcher shows
+  only yours: **Go to them**, **Bring here**, **Send my world to guest** and **Restart checkpoint** for the host;
+  **Go to them** and **Reload host's world** for a guest. Anything that interrupts someone asks first.
+- No chat: there's no typing in a headset.
 
 **Other**
 - Setup no longer installs HLA NoVR, and the launcher always starts the game in VR.
@@ -90,8 +92,8 @@ address).
 - Doors, puzzles, items, enemies and story moments are shared, so you're in the same world.
 - To move on to the next level, everyone has to stand in the loading zone at the exit.
 - If you die, you come back next to the host.
-- Stuck or out of sync? Take the headset's desktop view (SteamVR) to the launcher: **Resync my world**,
-  **Go to them** or **I'm stuck**.
+- Stuck or out of sync? Take the headset's desktop view (SteamVR) to the launcher: **Go to them** or
+  (as a guest) **Reload host's world**.
 - The game saves every 5 minutes and after every level change.
 - Enemies are run by the host's game: everyone sees them in the same place, with the same health, and they die
   for everyone at once.

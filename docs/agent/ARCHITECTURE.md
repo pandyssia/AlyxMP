@@ -46,9 +46,9 @@ Lua A.Emit(...) -> print "[AMP]<verb> ..."            main.lua:95
 | `src/Launcher/Wire.cs` | `Msg` enum, framed `Connection`, `Clean` validators, `Bucket` rate limiter, `JoinProof` (HMAC join code), `PlayerState` |
 | `src/Launcher/GameLink.cs` | Parses `[AMP]` lines into events; launches the game through `steam -applaunch` (`-vconsole -vconport`, plus `-novr` flags for NoVR, plus `Settings.LaunchExtras()`: the LAN mode / Debug log checkboxes and `settings.txt` `extra=`) |
 | `src/Launcher/VConClient.cs` | VConsole2 protocol client |
-| `src/Launcher/MainForm.cs` | WinForms UI: host/join, launch, resync, leave, player list, chat, log. **fork:** teleport/stuck/save/checkpoint buttons, "Games on your network" list, "Show on my network" host option, LAN mode / Debug log checkboxes and Save logs (`SaveLogs`, `FindConsoleLog`); no NoVR or Windowed checkbox (always launches in VR) |
+| `src/Launcher/MainForm.cs` | WinForms UI. **fork:** the left side follows the session (`RefreshButtons`): name/host/join before one; during one, the host's buttons (go to, bring, send world, checkpoint) and join address, or the guest's (go to, reload host's world = `Session.Stuck`). `Target()` = the picked player, or the only other one. The Game box (launch / "Game is running", stop hosting / leave) and the right side (players, log, settings) stay put. `ConfirmForm` (large buttons, No is the default) asks before stopping, leaving, closing the window, sending the world and restarting the checkpoint. No chat, no Save now. "Games on your network" list, "Show on my network" host option, LAN mode / Debug log checkboxes and Save logs (`SaveLogs`, `FindConsoleLog`); no NoVR or Windowed checkbox (always launches in VR) |
 | `src/Launcher/Lan.cs` | **fork:** LAN discovery. Host broadcast once a second on UDP 27421: `AMPLAN1\tproto\tname\tmap\tplayers\tmax\tpw\tport\tcode`, sent to each adapter's broadcast address, 255.255.255.255 and loopback. The listener validates every field, uses the sender's IP, expires entries after 4 s, and keeps one entry per port+code (preferring an address on one of our subnets). Driven from `MainForm.RefreshLan` (500 ms refresh). |
-| `src/Launcher/Upnp.cs`, `Updater.cs`, `MenuKeys.cs`, `ChatOverlay.cs`, `GameOverlay.cs`, `HlaUi.cs`, `Settings.cs` | UPnP, self-update (GitHub SHA-256 check; **fork:** checks pandyssia/AlyxMP's releases, not upstream's), NoVR ESC key hook, overlays, settings |
+| `src/Launcher/Upnp.cs`, `Updater.cs`, `MenuKeys.cs`, `ConfirmForm.cs`, `Settings.cs` | UPnP, self-update (GitHub SHA-256 check; **fork:** checks pandyssia/AlyxMP's releases, not upstream's), NoVR ESC key hook, the "are you sure" window, settings |
 | `src/Common/ModFiles.cs` | Everything written into the game folder (hooks, NoVR patches, HUD VPK, auto-reload weapon scripts) |
 | `src/Common/GamePaths.cs`, `Vpk.cs`, `Theme.cs` | Steam/HLA path discovery, VPK writer and reader, UI theme |
 | `src/Installer/*` | Installer that embeds the launcher and mod files. Upstream optionally downloads NoVR; **fork:** never does (no option), uninstall still offers to remove one that's there |
@@ -300,7 +300,7 @@ the gun in hand with its child entities on `weapon_switch` and `player_upgraded_
   then the host autosaves.
 - **Autosave:** the host every `AutosaveMinutes` (5).
 - **Chat commands:** `/tp <p>`, `/tp <p> to <q>` (host only, except a guest moving themselves), `/stuck` (guest:
-  resync), `/checkpoint` (host: `load autosave` for everyone). **fork:** the launcher's buttons call the same code;
+  resync), `/checkpoint` (host: `load autosave` for everyone). **fork:** typed chat is gone (the box and the Y overlay); the launcher's buttons call the same code;
   a guest's "Go to them" is sent to the host as `/tp <name>`.
 - **fork: LAN discovery:** see `Lan.cs` above. Guest message rate limits (`Session.Limits`: World 120/s,
   State 40/s) cap how far LAN mode can raise send rates. **fork:** a host with LAN mode on takes World

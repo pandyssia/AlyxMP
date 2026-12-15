@@ -116,6 +116,15 @@ namespace AlyxMP
                 b.BackColor = !b.Enabled ? Panel : (primary ? Accent : PanelHi);
                 b.ForeColor = !b.Enabled ? Muted : (primary ? Color.FromArgb(26, 20, 8) : Text);
             };
+            // Windows draws a disabled flat button's text nearly black, whatever its color: draw it again, readable
+            b.Paint += (s, e) =>
+            {
+                if (b.Enabled) return;
+                var inside = Rectangle.Inflate(b.ClientRectangle, -Px(2), -Px(2));
+                using (var back = new SolidBrush(Panel)) e.Graphics.FillRectangle(back, inside);
+                TextRenderer.DrawText(e.Graphics, b.Text, b.Font, inside, Muted,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+            };
             return b;
         }
 

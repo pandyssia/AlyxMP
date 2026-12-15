@@ -364,9 +364,7 @@ local function drawRoster(p, dur)
     local count = 1
     for _ in pairs(A.puppets) do count = count + 1 end
     screenText(x, y, "PLAYERS  " .. count, px(15), true, DIM, 210, dur)
-    -- (alone there's no chat; IS_VR has neither)
-    local keys = mpActive() and "Y  CHAT      ESC  SETTINGS      /HELP" or "ESC  SETTINGS"
-    if not IS_VR then screenText(x + px(110), y, keys, px(15), false, DIM, 150, dur) end
+    if not IS_VR then screenText(x + px(110), y, "ESC  SETTINGS", px(15), false, DIM, 150, dur) end
     y = y + px(26)
     -- you, then the others
     if A.cfg.me then
