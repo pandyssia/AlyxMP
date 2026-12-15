@@ -569,6 +569,7 @@ local function propClass(e)
     local class = e:GetClassname()
     return (PROP_CLASSES[class] or class:sub(1, 5) == "item_") and not e:GetMoveParent() and not questItem(e)
         and not W.ownItem(class)
+        and class ~= "item_hlvr_weapon_tripmine"     -- (HK.MINE: taken off the wall, it's each player's own)
 end
 
 -- motion is judged against where the object last settled, not frame to frame: constrained things
@@ -871,7 +872,7 @@ local IO_HOOKS = {
     item_hlvr_weapon_radio = { "OnPlayerPickup", "OnGlovePulled" },
     item_hlvr_weapon_rapidfire = { "OnPlayerPickup", "OnGlovePulled" },
     item_hlvr_weapon_shotgun = { "OnPlayerPickup", "OnGlovePulled" },
-    item_hlvr_weapon_tripmine = { "OnPlayerPickup", "OnGlovePulled", "OnHackSuccess", "OnPuzzleSuccess", "OnPuzzleCompleted", "OnHackSuccessAnimationComplete" },
+    item_hlvr_weapon_tripmine = { "OnPlayerPickup", "OnGlovePulled", "OnHackSuccess", "OnPuzzleSuccess", "OnPuzzleCompleted", "OnHackSuccessAnimationComplete", "OnExplode" },   -- (HK.mine*)
     item_hlvr_weaponmodule_guidedmissle = { "OnPlayerPickup", "OnGlovePulled" },
     item_hlvr_weaponmodule_guidedmissle_cluster = { "OnPlayerPickup", "OnGlovePulled" },
     item_hlvr_weaponmodule_physcannon = { "OnPlayerPickup", "OnGlovePulled" },
@@ -989,6 +990,7 @@ local function onLocalOutput(output, self, args)
     if not active() or not self or not IsValidEntity(self) then return end
     local p = Entities:GetLocalPlayer()
     if not p then return end
+    if W.mineOutput(self, output) then return end
     local ref = refOf(self)
     local id = ref .. " " .. output
     local now = Time()
@@ -1051,9 +1053,10 @@ end
 -- the version of IO_HOOKS the entity was hooked with: an entity from a save made with an older version only
 -- gets the outputs added since (HK.ADDED[version] = class -> outputs).
 local HK = {}                 -- (the main chunk is at Lua 5.1's 200 locals: new helpers go in tables)
-HK.VERSION = 2
+HK.VERSION = 3
 HK.ADDED = {
     [2] = { func_physical_button = { "OnIn", "OnOut" } },
+    [3] = { item_hlvr_weapon_tripmine = { "OnExplode" } },
 }
 
 function HK.entity(e, class)
@@ -1290,7 +1293,10 @@ HK.LOOSE = {
     a2_quarantine_entrance = { prop_physics = { ["18981_padlock"] = { "OnTakeDamage" }, ["18986_padlock"] = { "OnTakeDamage" } } },
     a2_pistol = { prop_physics = { ["6372_padlock"] = { "OnTakeDamage" },
         ["9074_rebar"] = { "OnTakeDamage" }, ["9075_rebar"] = { "OnTakeDamage" } } },     -- (bars across the train's doors)
-    a2_headcrabs_tunnel = { prop_physics = { ["9658_hcdoor_padlock_1"] = { "OnTakeDamage" } } },
+    a2_headcrabs_tunnel = { prop_physics = { ["9658_hcdoor_padlock_1"] = { "OnTakeDamage" } },
+        -- (taking the flashlight lets black headcrabs loose and arms the ambushes after it. The other player's own
+        -- flashlight stays: that comes from OnPickup)
+        item_hlvr_prop_flashlight = { flashlight = { "OnAttachedToHand" } } },
     a2_drainage = { prop_physics = { ["3338_2522_padlock"] = { "OnTakeDamage" } } },
     -- (the console's handle: takes down the forcefield that putting the tank in put up, and opens the door)
     a2_train_yard = { prop_physics_override = { combine_console_handle = { "OnPhysGunPickup" } } },
@@ -1300,6 +1306,8 @@ HK.LOOSE = {
     a3_hotel_underground_pit = { scripted_sequence = { seq_hcr_escape_to_arena = { "OnScriptEvent01", "OnEndSequence" } } },
     a3_hotel_interior_rooftop = { prop_physics = { ["351_14150_padlock"] = { "OnTakeDamage" } } },
     a3_c17_processing_plant = { prop_physics = { ["270_2108_padlock"] = { "OnTakeDamage" } } },
+    -- (using the health station brings soldiers in)
+    a4_c17_tanker_yard = { logic_relay = { ["19_6766_logic_relay_combine_spawn"] = { "OnTrigger" } } },
     a4_c17_water_tower = { prop_physics = { ["11571_2337_padlock"] = { "OnTakeDamage" } },
         func_physbox = { ["2679_6664_phys_grate_01"] = { "OnDamaged" }, ["2679_6665_phys_grate_01"] = { "OnDamaged" } } },
 }
@@ -1428,6 +1436,67 @@ local NOVR_DONE = {
 -- NoVR lets these be worked again after letting go; everything else is done once it's done
 local NOVR_REUSABLE = { "elev_anim_door", "tractor_beam_console_lever", "console_selector_interact", "12712_shotgun_wheel" }
 
+-- Wheels that turn more than once and wind something up: a roller door, the corpse with the shotgun. Their
+-- completion counts turns (0 to limitforward), while GetCycle is where the wheel's animation is, and the
+-- Position output (what the door follows) goes from 0 to 1 over the whole range. Taking one for the other put the
+-- other player's door or corpse somewhere else. So what it winds is measured where the wheel is worked, and put
+-- in the same place here. From the map data (devtools/ents.py): turns = limitforward; moves = func_movelinear, its
+-- height at 0 and how far up it goes (no numbers: can't be measured, only follows); springs = goes back down
+-- even after it was wound up all the way; also = what else Position feeds.
+HK.WINDERS = {
+    a2_headcrabs_tunnel = { ["12712_shotgun_wheel"] = { turns = 8, springs = true, moves = {
+        { "12712_hanging_zombie_move_linear", -24, 256 }, { "12712_vort_wheel_move_linear" },
+        { "12712_hanging_zombie_cable_move_linear" } } } },
+    a2_pistol = { ["4464_135_interactive_wheel"] = { turns = 4, moves = { { "4464_139_verticaldoor_movelinear", 384, 90 } } } },
+    a2_hideout = { ["4910_135_interactive_wheel"] = { turns = 4, moves = { { "4910_139_verticaldoor_movelinear", 0, 90 } } } },
+    -- (both wheels are found elsewhere and put on: the one put on has the short name)
+    a2_drainage = {
+        interactive_wheel = { turns = 3, moves = { { "3338_2787_verticaldoor_movelinear", 32, 90 } } },
+        ["3338_2774_interactive_wheel"] = { turns = 3, moves = { { "3338_2787_verticaldoor_movelinear", 32, 90 } } },
+        interactive_wheel2 = { turns = 4, moves = { { "2678_4876_verticaldoor_movelinear", 335.545, 90 } } },
+        ["2678_4866_interactive_wheel"] = { turns = 4, moves = { { "2678_4876_verticaldoor_movelinear", 335.545, 90 } } } },
+    a3_distillery = { verticaldoor_wheel = { turns = 25, moves = { { "@verticaldoor", 322, 110 } },
+        also = { "noisegen_crank_door", "GenerateNoise", "4" } } },      -- (the noise Jeff hears)
+}
+HK.WIND_SAME = 0.01           -- ours is this close to theirs (of the whole way): in the same place
+HK.WIND_AGAIN = 0.1           -- ours springs back while theirs is held: put right this often
+HK.WIND_BEAT = 0.5            -- a wheel held still says so this often (or ours would be let go of)
+HK.WIND_REST = 1              -- let go of, and it hasn't turned this long: what it winds moves for other reasons
+
+function HK.winder(e)
+    local defs = HK.WINDERS[GetMapName()]
+    return defs and defs[HK.bare(e)]
+end
+
+W.windCache = {}              -- name -> { list, at }: asked for on every frame while a wheel turns
+function HK.windMovers(name)
+    local c = W.windCache[name]
+    local good = c and (#c.list > 0 or Time() - c.at < 1)
+    for _, e in ipairs(good and c.list or {}) do if not IsValidEntity(e) then good = false end end
+    if good then return c.list end
+    local list = Entities:FindAllByName(name)
+    if #list == 0 then list = Entities:FindAllByName("[PR#]" .. name) end
+    W.windCache[name] = { list = list, at = Time() }
+    return list
+end
+
+-- how far up what it winds is here, 0 to 1 (nil: can't tell)
+function HK.wound(def)
+    local m = def.moves[1]
+    local e = HK.windMovers(m[1])[1]
+    if not e or not IsValidEntity(e) then return nil end
+    return math.max(0, math.min(1, (e:GetOrigin().z - m[2]) / m[3]))
+end
+
+function HK.windTo(e, def, f)
+    DoEntFireByInstanceHandle(e, "SetCompletionValue", string.format("%.4f", f * def.turns), 0, nil, nil)
+    for _, m in ipairs(def.moves) do
+        for _, t in ipairs(HK.windMovers(m[1])) do
+            DoEntFireByInstanceHandle(t, "SetPosition", string.format("%.4f", f), 0, nil, nil)
+        end
+    end
+end
+
 local function animState(e)
     local st = W.anims[e]
     if not st then
@@ -1471,11 +1540,27 @@ local function sendAnims(now)
             st.driveUntil = nil
         elseif not st.remote and now < (st.driveUntil or 0) then
             local v = e:GetCycle()
+            local def = A.isVR and HK.winder(e)
+            local up = def and HK.wound(def)
+            -- (what it winds isn't here: where the wheel's animation is would put theirs in the wrong place)
+            local lost = def and not up
+            if lost and not st.lost then dbg("%s: what it winds isn't here, so nothing is sent", e:GetName()) end
+            st.lost = lost
+            if up then
+                if not st.cyc or math.abs(v - st.cyc) > 0.0005 then st.cyc, st.cycAt = v, now end
+                -- (the level shutting the door behind us isn't us turning the wheel)
+                if not st.holding and now - st.cycAt > HK.WIND_REST then st.driveUntil = nil end
+                v = up * def.turns
+                if st.holding and now - (st.sentAt or 0) > HK.WIND_BEAT then st.sent = nil end
+            end
             if not st.lastV or math.abs(v - st.lastV) > 0.0005 then st.lastV, st.lastChange = v, now end
             local moving = now - (st.lastChange or -100) < AI_IDLE
-            if (not st.sent or math.abs(v - st.sent) > 0.0005) and (not moving or now - (st.sentAt or -100) >= AI_RATE) then
+            if not lost and (not st.sent or math.abs(v - st.sent) > 0.0005) and (not moving or now - (st.sentAt or -100) >= AI_RATE) then
                 st.sent, st.sentAt = v, now
-                local pos = animPosition(e, v)
+                local pos = up or animPosition(e, v)
+                if not moving then
+                    dbg("%s: worked to %.3f (%s up), cycle %.3f", e:GetName(), v, up and string.format("%.3f", up) or "?", e:GetCycle())
+                end
                 send("ai", refOf(e), string.format("%.4f", v), pos and string.format("%.4f", pos) or "-")
             end
         end
@@ -1483,6 +1568,21 @@ local function sendAnims(now)
 end
 
 local function applyAnim(e, st, v, pos)
+    local def = pos and HK.winder(e)
+    if def then
+        pos = math.max(0, math.min(1, pos))
+        local now = Time()
+        local new = not st.applied or math.abs(pos - st.applied) >= 0.0002
+        if not new then
+            if now < (st.again or 0) then return end
+            local up = HK.wound(def)
+            if not up or math.abs(up - pos) < HK.WIND_SAME then return end
+        end
+        st.applied, st.again = pos, now + HK.WIND_AGAIN
+        HK.windTo(e, def, pos)
+        if new and def.also then DoEntFire(def.also[1], def.also[2], def.also[3], 0, nil, nil) end
+        return
+    end
     if st.applied and math.abs(v - st.applied) < 0.0002 then return end
     st.applied = v
     DoEntFireByInstanceHandle(e, "SetCompletionValue", string.format("%.4f", v), 0, nil, nil)
@@ -1542,6 +1642,7 @@ local function onAnimMsg(from, ref, v, pos)
     st.driveUntil = nil
     st.remote = from
     st.lastRecv = now
+    st.lastRemotePos = pos
     st.lastRemoteV = v            -- (kept after the stream ends, for settleAnim)
     table.insert(st.snaps, { t = now, v = v, pos = pos })
     if #st.snaps > 20 then table.remove(st.snaps, 1) end
@@ -1557,7 +1658,15 @@ local function settleAnim(e)
     local v = st and st.lastRemoteV
     if not v then return end
     st.applied = nil
-    applyAnim(e, st, v, animPosition(e, v))
+    local def = st.lastRemotePos and HK.winder(e)
+    if def then
+        applyAnim(e, st, v, st.lastRemotePos)
+        -- (only one wound up all the way stays there: the rest go back down when let go of, and so does theirs)
+        if def.springs or st.lastRemotePos < 0.9 then return end
+        v = st.lastRemotePos * def.turns
+    else
+        applyAnim(e, st, v, animPosition(e, v))
+    end
     DoEntFireByInstanceHandle(e, "SetReturnToCompletionAmount", string.format("%.4f", v), 0, nil, nil)
     dbg("%s finished by another player: ours settled at %.3f", e:GetName(), v)
 end
@@ -2066,6 +2175,7 @@ local function onOutput(ref, output, from)
     local e = resolve(ref)
     if not e then return end
     local class = e:GetClassname()
+    if HK.mineHeard(e, ref, output, from) then return end
     if HK.looseHeard(e, ref, output) then return end
     local allowed = IO_SET[class]
     if not allowed or not allowed[output] then return W.skip("in io", ref, output, "not shared for %s", class) end
@@ -2402,11 +2512,180 @@ end
 function HK.grenadeGone(from, id, kind, pos)
     HK.dropGhost(from .. ":" .. id)
     if not HK.fxAllowed(from) then return end
-    local def = HK.GRENADES[kind]
+    HK.boom(kind == HK.MINE_KIND and HK.MINE_FX or HK.GRENADES[kind], pos)
+end
+
+function HK.boom(def, pos)
     local fx = ParticleManager:CreateParticle(def.boom, PATTACH_CUSTOMORIGIN, nil)
     ParticleManager:SetParticleControl(fx, 0, pos)
     ParticleManager:ReleaseParticleIndex(fx)
     StartSoundEventFromPosition(def.snd, pos)
+end
+
+---------------------------------------------------------------------------------------------------
+-- tripmines: disarming one or setting it off counts for everyone. Replaying the outputs alone left the other
+-- player's mine armed on the wall: the game's own inputs take care of it instead.
+--   io <mine> OnHackSuccess     disarmed: ours is too, and from here on each player has their own to take (the mines'
+--                               movement isn't shared; PreventTripping until it's in our hand)
+--   io <mine> OnExplode         went off on the wall: ours goes, with the effect but without the blast
+--   io <mine> OnExplodeTaken    one they had taken went off: ours stays. gx (kind 3) says where, for the effect
+-- What the level hangs on an explosion (a door blown open, soldiers coming) happens here too, once.
+HK.MINE = "item_hlvr_weapon_tripmine"
+HK.MINE_STATE = "amp_mine"    -- on the mine, saved with the game: 1 disarmed, 2 went off
+HK.MINE_HACKED = { OnHackSuccess = true, OnPuzzleSuccess = true }
+HK.MINE_PLUG = "_tripmine_hacking_plug$"     -- the hacking socket the game puts on a mine: "<n>_tripmine_hacking_plug"
+HK.MINE_REACH = 48            -- the mine nearest the socket, or the hand that hacked it, within this
+HK.MINE_SAME = 8              -- theirs and ours stand in the same spot (some are 24 apart)
+HK.MINE_EVENT = 0.5           -- the game's "a mine was hacked" doesn't say which: wait this long for an output that does
+-- (the trap room's mines: all they set off is the death of the player in there)
+HK.MINE_QUIET = { ["270_trip_mine_item_1"] = true }
+-- (what one sets off that mustn't happen again when our own goes off later: the hotel street's soldiers)
+HK.MINE_ONCE = { a3_hotel_street = "167_18945_bridge_squad_relay_spawn" }
+HK.MINE_TAKEN = 32            -- this far from where it was put, it's been taken (if the game didn't say so)
+HK.MINE_ECHO = 1.5            -- our hook hears a replayed explosion too, within this
+HK.MINE_FX = { snd = "Tripmine.Explode", boom = "particles/entity/env_explosion/explosion_tripmine.vpcf" }
+HK.MINE_KIND = 3              -- in gx (1 and 2 are the grenades)
+W.mineEcho = {}
+
+-- (an armed one that moved is on something that moves: the zoo has two on a door)
+function HK.mineOwn(e, state)
+    return held(e) or e:Attribute_GetIntValue("amp_had", 0) == 1
+        or state == 1 and (e:GetOrigin() - infoOf(e).pos):Length() > HK.MINE_TAKEN
+end
+
+-- which mine a socket is on: its name starts with the mine's number; else what it hangs on, else the nearest
+function HK.socketMine(plug)
+    local idx = tonumber(plug:GetName():match("(%d+)_tripmine"))
+    for _, e in ipairs({ idx and EntIndexToHScript(idx) or false, plug:GetMoveParent() or false }) do
+        if e and IsValidEntity(e) and e:GetClassname() == HK.MINE
+            and (e:GetCenter() - plug:GetCenter()):Length() < HK.MINE_REACH then return e end
+    end
+    return HK.nearestMine(plug:GetCenter())
+end
+
+function HK.disarmMine(e)
+    DoEntFireByInstanceHandle(e, "PreventTripping", "", 0, nil, nil)
+    DoEntFireByInstanceHandle(e, "DeactivateMine", "", 0, nil, nil)
+end
+
+-- after a load: in case the game doesn't save that a mine was disarmed for us
+function HK.minesLoaded()
+    for _, e in ipairs(Entities:FindAllByClassname(HK.MINE)) do
+        if e:Attribute_GetIntValue(HK.MINE_STATE, 0) == 1 and not HK.mineOwn(e, 1) then HK.disarmMine(e) end
+    end
+end
+
+function HK.nearestMine(at)
+    local best, bestD = nil, HK.MINE_REACH
+    for _, e in ipairs(Entities:FindAllByClassname(HK.MINE)) do
+        local d = (e:GetCenter() - at):Length()
+        if d < bestD and e:Attribute_GetIntValue(HK.MINE_STATE, 0) == 0 then best, bestD = e, d end
+    end
+    return best
+end
+
+function HK.mineDone(e, state, output)
+    if output == "OnHackSuccess" then W.mineAt = Time() end
+    local was = e:Attribute_GetIntValue(HK.MINE_STATE, 0)
+    if was >= state then return end       -- (told already, or it came from them)
+    e:Attribute_SetIntValue(HK.MINE_STATE, state)
+    if state == 2 and HK.mineOwn(e, was) then
+        local at = e:GetCenter()
+        W.grenadeId = W.grenadeId % 999 + 1
+        send("gx", W.grenadeId, HK.MINE_KIND, f1(at.x), f1(at.y), f1(at.z))
+        output = "OnExplodeTaken"
+    end
+    send("io", refOf(e), output)
+end
+
+-- an output of a mine or of the socket on it, here. True if it was about one.
+function W.mineOutput(e, output)
+    local class = e:GetClassname()
+    if class == HK.MINE then
+        if output == "OnExplode" then
+            local echo = W.mineEcho[e]
+            W.mineEcho[e] = nil
+            if not echo or Time() > echo then HK.mineDone(e, 2, output) end
+        elseif HK.MINE_HACKED[output] then HK.mineDone(e, 1, "OnHackSuccess") end
+        return true
+    end
+    if class == "info_hlvr_holo_hacking_plug" and e:GetName():find(HK.MINE_PLUG) then
+        local mine = HK.MINE_HACKED[output] and HK.socketMine(e)
+        if mine then HK.mineDone(mine, 1, "OnHackSuccess") end
+        return true
+    end
+    return false
+end
+
+-- the game's event tripmine_hacked (main.lua): in case neither the mine nor its socket said so
+function W.MineHacked()
+    if not active() or not A.core then return end
+    A.core:SetThink(function()
+        if Time() - (W.mineAt or -100) < HK.MINE_EVENT * 4 then return nil end
+        local p = Entities:GetLocalPlayer()
+        if not p then return nil end
+        local _, hands = vrHands(p)
+        local best, bestD
+        for _, hand in ipairs(hands) do
+            local e = HK.nearestMine(hand:GetOrigin())
+            local d = e and (e:GetCenter() - hand:GetOrigin()):Length()
+            if e and (not best or d < bestD) then best, bestD = e, d end
+        end
+        dbg("a mine was hacked, and no output said which: %s", best and refOf(best) or "none within reach")
+        if best then HK.mineDone(best, 1, "OnHackSuccess") end
+        return nil
+    end, "amp_minehack", HK.MINE_EVENT)
+end
+
+-- another player's mine: ours too. True if it was about one.
+function HK.mineHeard(e, ref, output, from)
+    local class = e:GetClassname()
+    if class == "info_hlvr_holo_hacking_plug" and e:GetName():find(HK.MINE_PLUG) then return true end
+    if class ~= HK.MINE then return false end
+    local boom = output == "OnExplode" or output == "OnExplodeTaken"
+    if not boom and not HK.MINE_HACKED[output] then return true end
+    local x, y, z = ref:match("@(%-?%d+),(%-?%d+),(%-?%d+)$")
+    local at = x and Vector(tonumber(x), tonumber(y), tonumber(z))
+    if not at or (infoOf(e).pos - at):Length() > HK.MINE_SAME then
+        W.refCache[ref] = nil
+        W.skip("in io", ref, output, "ours is gone; the nearest is another mine")
+        return true
+    end
+    local state = e:Attribute_GetIntValue(HK.MINE_STATE, 0)
+    if state == 2 then return true end
+    local own = HK.mineOwn(e, state)
+    if state == 0 and not own then
+        e:Attribute_SetIntValue(HK.MINE_STATE, 1)
+        HK.disarmMine(e)
+    end
+    if not boom then
+        W.mineAt = Time()
+        return true
+    end
+    if e:Attribute_GetIntValue("amp_mine_out", 0) == 0 and not HK.MINE_QUIET[HK.bare(e)] then
+        e:Attribute_SetIntValue("amp_mine_out", 1)
+        W.mineEcho[e] = Time() + HK.MINE_ECHO
+        e:FireOutput("OnExplode", nil, e, nil, 0)
+        local once = HK.MINE_ONCE[GetMapName()]
+        for _, t in ipairs(once and HK.windMovers(once) or {}) do
+            DoEntFireByInstanceHandle(t, "Disable", "", 0.2, nil, nil)
+        end
+    end
+    if output == "OnExplode" then
+        if not W.journal and HK.fxAllowed(from) then HK.boom(HK.MINE_FX, at) end
+        if not own then
+            e:Attribute_SetIntValue(HK.MINE_STATE, 2)
+            DoEntFireByInstanceHandle(e, "Kill", "", 0.3, nil, nil)     -- (what it set off has run by then)
+        end
+    end
+    return true
+end
+
+-- in our hand: it works like any other from here on
+function HK.mineTaken(e)
+    if e:GetClassname() == HK.MINE and e:Attribute_GetIntValue(HK.MINE_STATE, 0) == 1 then
+        DoEntFireByInstanceHandle(e, "AllowTripping", "", 0, nil, nil)
+    end
 end
 
 function HK.renderGrenades(now)
@@ -3027,6 +3306,7 @@ function W.Start()
     hookAll()
     refreshNpcList()
     HK.collectMarked()
+    HK.minesLoaded()
     local props = {}
     for class in pairs(PROP_CLASSES) do
         for _, e in ipairs(Entities:FindAllByClassname(class)) do table.insert(props, e) end
@@ -3137,7 +3417,7 @@ function W.Receive(from, kind, a)
             dbg("in %d %s %s", from, kind, table.concat(a, " "))
         end
         local id, what, x, y, z = n(1), n(2), n(3), n(4), n(5)
-        if z and HK.GRENADES[what] and not W.journal then
+        if z and (HK.GRENADES[what] or kind == "gx" and what == HK.MINE_KIND) and not W.journal then
             local ang = n(8) and { n(6), n(7), n(8) } or nil
             if kind == "gx" then HK.grenadeGone(from, id, what, Vector(x, y, z))
             elseif ang then HK.grenadeMoved(from, id, what, Vector(x, y, z), ang) end
@@ -3361,6 +3641,7 @@ local function markHeld(e, how)
     if how == HELD_HAND and active() then
         trackTaken(e)
         HK.trackGrenade(e)
+        HK.mineTaken(e)
         -- a quest item (battery, keycard, vial...): the others get their own copy, put in front of them
         -- (what NoVR's use hook does for its players, which never runs in VR)
         if questItem(e) then

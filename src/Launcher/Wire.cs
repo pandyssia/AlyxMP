@@ -273,7 +273,8 @@ namespace AlyxMP
                 case "io":
                     return a.Length == 3 && m.Success && OutputRx.IsMatch(a[2]) ? s : null;
                 case "ai":
-                    return a.Length == 4 && m.Success && Nums(a, 2, 1, out _) && (a[3] == "-" || Nums(a, 3, 1, out _)) ? s : null;
+                    return a.Length == 4 && m.Success && Nums(a, 2, 1, out v) && Math.Abs(v[0]) <= 100        // (wheels turn up to 25 times)
+                        && (a[3] == "-" || (Nums(a, 3, 1, out v) && Math.Abs(v[0]) <= 100)) ? s : null;
                 case "nd":
                     if (a.Length != 6 || !m.Success || !Nums(a, 2, 4, out v) || v[0] <= 0 || v[0] > MaxGuestDamage) return null;
                     where = new[] { v[1], v[2], v[3] };
@@ -285,7 +286,7 @@ namespace AlyxMP
                 case "gn":      // gn <id> <kind> x y z pitch yaw roll: their live grenade; gx <id> <kind> x y z: it went off
                 case "gx":
                     if (a.Length != (a[0] == "gn" ? 9 : 6) || !Nums(a, 3, a.Length - 3, out v)) return null;
-                    if (!int.TryParse(a[1], NumberStyles.None, Inv, out var gid) || gid < 1 || gid > 999 || (a[2] != "1" && a[2] != "2")) return null;
+                    if (!int.TryParse(a[1], NumberStyles.None, Inv, out var gid) || gid < 1 || gid > 999 || (a[2] != "1" && a[2] != "2" && !(a[0] == "gx" && a[2] == "3"))) return null;   // 3: a tripmine, only gone off
                     where = new[] { v[0], v[1], v[2] };
                     return s;
                 case "lp":      // lp <ref> 0|1|2 x y z: where their lift is

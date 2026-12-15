@@ -145,12 +145,12 @@ Spaces inside text are sent as `_`. The console splits arguments at `:`, so payl
 | `tg` ref p\|o | trigger fired: `p` the player walked in, `o` something they carried or threw set it off |
 | `io` ref Output | an interaction output |
 | `us` ref | used (NoVR), or a quest item grabbed (VR) |
-| `ai` ref value pos | wheel or lever progress |
+| `ai` ref value pos | wheel or lever progress (`HK.WINDERS`: value in turns, pos 0-1 measured from the door or corpse it moves) |
 | `nh` / `np` / `ne` / `na` / `pa` | host only: enemy health / position / target, audit of living enemies, resting position of moved props |
 | `nd` ref damage pos | guest damage to an enemy |
 | `sh` | shot tracer |
 | `gu` | the upgrades on the gun in a VR hand |
-| `gn` / `gx` id kind pos | their live grenade / it went off |
+| `gn` / `gx` id kind pos | their live grenade / it went off (`gx` kind 3: a tripmine they had taken) |
 | `lp` ref 0\|1\|2 pos | where their lift is (1 aboard, 0 not any more, 2 it stopped) |
 | `bg` ref 1\|0 | a barnacle caught them / let go |
 | `J` msg | journal catch-up |
@@ -177,7 +177,7 @@ held back or for `HK.AMBUSH_CATCHUP` 30 s after one fired here (`W.tgFiredAt`).
 |---|---|---|
 | supplies | `item_hlvr_clip*`, `item_hlvr_crafting_currency*`, `item_healthvial`, `item_hlvr_grenade*`, `item_hlvr_prop_ammobag` | Each player's own (`W.ownItem`): no `pg`, `p`, `pr`, `pa` or `bk` is sent or accepted |
 | supply crate | `item_item_crate` | Shared; a `pg` fires its `Break` instead of `Kill`, so each player's drops its own contents |
-| personal | `item_hlvr_weapon*`, multitool, flashlight | Never removed from other players |
+| personal | `item_hlvr_weapon*`, multitool, flashlight | Never removed from other players (but a tripmine disarmed or set off on the wall is for all: `HK.mineHeard`; its movement is never shared) |
 | quest | battery, reviver heart, keycard, vodka bottle model | A grab sends `us` once (`markHeld`); the receiver's copy is put in front of them, woken, unless it's held, parented, a journal replay, or one they've had in hand (`amp_had`) |
 | health station canister | `item_hlvr_health_station_vial` | Never copied or moved: each world keeps its own for its own station |
 | the rest | any other `item_*` | Picked up by one player, gone for everyone (`pg`) |

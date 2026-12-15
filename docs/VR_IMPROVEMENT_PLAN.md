@@ -22,6 +22,9 @@ Finding numbers (C1, H1, M1...) and phase numbers are cited from the code and th
 | Stuck at the vent before Eli's hallway and the window into Russell's, depending on who opened it | The vent cover was handed back to physics in the other game and dropped shut. The level shutting the window behind the first player was sent on as if they had done it | Built, with the two sliding windows (station street, hotel) and the processing plant's vent |
 | Stuck in the crashed van (chapter 1) | Putting Russell's headset on opens the van and wasn't shared; grabbing it was, so the other player's drone thought theirs was gone | Built |
 | More places like those (campaign scan, [agent/BLOCKERS.md](agent/BLOCKERS.md)) | Nine padlocked doors, a train's barred doors, the train yard console, keycard doors and the first reviver's door opened only for whoever opened them; four ways in shut on a player who wasn't in yet | Built |
+| The hanging corpse with the shotgun stretched while the other player worked its winch (upstream's build) | The wheel's animation (`GetCycle`, 0 to 1 again every turn) was sent as its completion (0 to 8 turns) and as `Position` (0 to 1 over the whole way). The roller doors' cranks (3, 4 and 25 turns) had the same fault | Built: `HK.WINDERS` |
+| Black headcrabs after the flashlight came late for the other player (upstream's build) | Taking the flashlight lets them loose and arms the ambushes after it; it wasn't shared. The same for the soldiers a health station brings in (`a4_c17_tanker_yard`) | Built: `HK.LOOSE` |
+| Tripmines: one player's disarmed or exploded mine was still armed for the other (found in the code) | A hack replayed only the mine's outputs, and an explosion wasn't shared | Built: `HK.mineHeard` |
 | Health station worked only for the host | Worked in the sessions, separately for each player | Seen working |
 | Bug canister floated for the host after the guest used theirs | The quest copy moved the host's canister | Built (canisters never move) |
 | **Go to them** didn't work for the guest | The game is paused while SteamVR's dashboard is open | Seen working |
@@ -51,8 +54,9 @@ Finding numbers (C1, H1, M1...) and phase numbers are cited from the code and th
 |---|---|
 | Held and pocketed items (C1, C2) | Where the game keeps pocketed items: "isn't with us any more" lines show marks cleared, rightly or wrongly. The engine's own "deleted while in the wrist pocket" line must not appear |
 | Held-back triggers (C3) | The story moves on after a teleport; nothing needed hangs on a trigger only one player reaches |
-| Cranks (C3b) | "settled at" |
+| Cranks (C3b), the winch | "worked to": how far up (0 to 1) against the cycle, which shows how `GetCycle` runs on a wheel of several turns; the other log's "settled at" |
 | Push buttons | `OnIn` fires in VR |
+| Tripmines | `OnHackSuccess` / `OnExplode` / `OnExplodeTaken` in the `io` lines (does the mine or its socket say it, or only the event: "no output said which"); `DeactivateMine` really disarms; `OnExplode` arrives before the mine is gone |
 | Vent, windows, van, padlocks | The steps in PLAYTEST.md; `io` lines for the names in BLOCKERS.md |
 | Lifts | `we're aboard` when they step in (a disabled trigger may give no size); nobody left behind; the host can save on the hotel street; riders stand on the floor; cranes end up in the same place |
 | Barnacles | `caught by a barnacle` names the right one; a shot from the other player frees the one caught |
@@ -126,10 +130,10 @@ The open ones:
 - **MEDIUM-4** (confirmed in the code). World messages sent to a guest between the host's save and the guest's `ready` are
   lost: a duplicate item, a live enemy, a shut door. Fix: buffer them from the `SyncRequest` and replay them as `J` lines,
   as `pendingJournal` does.
-- **MEDIUM-8** (needs the log's "settled at"). `settleAnim` takes `GetCycle()` as the completion value and as `Position`,
-  but the class also has `PositionInverted`, `PositionInitialLimitsRemap` and `PositionRaw`. It fires `Position` with
-  `ent_fire_output <name>`, which hits every entity of that name and runs a frame later, after the completion that locks
-  the crank. Fix: `e:FireOutput("Position", nil, e, v, 0)`, then check the door follows.
+- **MEDIUM-8**, what's left (the cranks and the winch are in `HK.WINDERS`). `bridge_crank` (a4_c17_tanker_yard, 8 turns)
+  still sends `GetCycle()` as its completion: it moves the animation of `driven_bridge`, not a `func_movelinear`, so there's
+  nothing to measure by height. Its "worked to" lines will say what the cycle does. `11478_6233_tutorial_wheel`
+  (a3_distillery) moves its gate through `PositionInitialLimitsRemap`, which isn't replayed.
 - **LOW-2.** `Lan.cs`: an exception other than `SocketException`/`ObjectDisposedException` in the listener thread ends the
   launcher, and a persistent `SocketException` spins; overlapping `Announce` calls share the static `sender`; `games` has
   no size cap.

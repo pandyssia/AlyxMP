@@ -2074,9 +2074,11 @@ def test_window_grabbed_while_the_other_lets_go_is_ours_once_they_stop():
 LOOSE = [
     ("a1_intro_world_2", "prop_physics", "621_5007_padlock", "OnTakeDamage"),
     ("a2_pistol", "prop_physics", "9074_rebar", "OnTakeDamage"),
+    ("a2_headcrabs_tunnel", "item_hlvr_prop_flashlight", "flashlight", "OnAttachedToHand"),    # (black headcrabs)
     ("a2_train_yard", "prop_physics_override", "combine_console_handle", "OnPhysGunPickup"),
     ("a3_station_street", "trigger_multiple", "control_door_1_lock_trigger", "OnTrigger"),
     ("a3_hotel_underground_pit", "scripted_sequence", "seq_hcr_escape_to_arena", "OnEndSequence"),
+    ("a4_c17_tanker_yard", "logic_relay", "19_6766_logic_relay_combine_spawn", "OnTrigger"),   # (soldiers)
     ("a4_c17_water_tower", "func_physbox", "2679_6664_phys_grate_01", "OnDamaged"),
 ]
 
@@ -2088,7 +2090,8 @@ def one_thing_session(map, cls, name):
     s = Session(sc)
     s.run(0.5)
     for g in (s.host, s.guest):
-        for out in ("OnTakeDamage", "OnPhysGunPickup", "OnTrigger", "OnEndSequence", "OnDamaged", "OnFullyOpen"):
+        for out in ("OnTakeDamage", "OnPhysGunPickup", "OnTrigger", "OnEndSequence", "OnDamaged", "OnFullyOpen",
+                    "OnAttachedToHand"):
             g.record_output(g.e("it"), out)
     return s
 
@@ -2211,4 +2214,324 @@ def test_the_way_in_stays_open_for_whoever_is_not_in_yet(map, cls, name, output,
     for i, (_, _, inp) in enumerate(kept):
         assert len(fired_inputs(s.guest, s.guest.e("k%d" % i), inp)) == 1
         assert fired_inputs(s.host, s.host.e("k%d" % i), inp) == []      # whoever did it: as always
+    assert s.errors() == {}
+
+
+# Wheels that turn several times (HK.WINDERS): the players saw the hanging corpse stretch while the other one worked
+# the winch, because the wheel's animation (0 to 1, again for every turn) was taken for how far it had come.
+WINDERS = [
+    ("a2_headcrabs_tunnel", "12712_shotgun_wheel", "12712_hanging_zombie_move_linear", -24, 256, 8),
+    ("a2_pistol", "4464_135_interactive_wheel", "4464_139_verticaldoor_movelinear", 384, 90, 4),
+    ("a2_drainage", "interactive_wheel", "3338_2787_verticaldoor_movelinear", 32, 90, 3),
+    ("a3_distillery", "verticaldoor_wheel", "@verticaldoor", 322, 110, 25),
+]
+
+
+def winch_session(map, wheel, mover, low, way, start):
+    sc = Scenario(map=map)
+    sc.add("prop_animinteractable", key="wheel", name=wheel, origin=(40, 0, 40))
+    sc.add("func_movelinear", key="mover", name=mover, origin=(100, 0, low + way * start))
+    sc.place_player("host", (0, 0, 0)).place_player("guest", (20, 20, 0))
+    s = Session(sc)
+    s.run(0.5)
+    return s
+
+
+def wind(s, g, low, way, turns, a, b, steps=20):
+    """g turns its wheel from a to b (0 to 1 of the whole way): the game moves what it winds, and its animation
+    starts over with every turn."""
+    for i in range(1, steps + 1):
+        up = a + (b - a) * i / steps
+        g.e("wheel").SetCycle(g.e("wheel"), (up * turns) % 1.0)
+        g.e("mover").SetAbsOrigin(g.e("mover"), g.lua.globals().Vector(100, 0, low + way * up))
+        s.run(0.05)
+
+
+@pytest.mark.parametrize("doer", ["host", "guest"])
+@pytest.mark.parametrize("map,wheel,mover,low,way,turns", WINDERS)
+def test_what_a_wheel_winds_goes_to_the_same_place_for_both(map, wheel, mover, low, way, turns, doer):
+    s = winch_session(map, wheel, mover, low, way, 1.0)
+    me, other = (s.host, s.guest) if doer == "host" else (s.guest, s.host)
+    me.fire_output(me.e("wheel"), "OnInteractStart")
+    wind(s, me, low, way, turns, 1.0, 0.3)
+    s.run(0.5)
+    at = [float(v) for v in fired_inputs(other, other.e("mover"), "SetPosition")]
+    assert at and abs(at[-1] - 0.3) < 0.01
+    assert all(b <= a + 0.001 for a, b in zip(at, at[1:]))          # all the way down, never yanked back up
+    assert abs(float(fired_inputs(other, other.e("wheel"), "SetCompletionValue")[-1]) - 0.3 * turns) < 0.05
+    assert s.errors() == {}
+
+
+def test_a_winch_held_still_holds_the_others_too():
+    m = WINDERS[0]
+    s = winch_session(*m[:5], 1.0)
+    s.host.fire_output(s.host.e("wheel"), "OnInteractStart")
+    wind(s, s.host, *m[3:], 1.0, 0.5)
+    s.run(4.0)
+    g = s.guest
+    g.e("mover").SetAbsOrigin(g.e("mover"), g.lua.globals().Vector(100, 0, -24))     # (ours sprang back)
+    n = len(fired_inputs(g, g.e("mover"), "SetPosition"))
+    s.run(0.5)
+    at = fired_inputs(g, g.e("mover"), "SetPosition")
+    assert len(at) > n and abs(float(at[-1]) - 0.5) < 0.01
+    assert s.errors() == {}
+
+
+def test_a_door_the_level_shuts_after_the_crank_stays_open_for_the_other():
+    m = WINDERS[1]
+    s = winch_session(*m[:5], 0.0)
+    h, g = s.host, s.guest
+    h.fire_output(h.e("wheel"), "OnInteractStart")
+    wind(s, h, *m[3:], 0.0, 1.0)
+    h.fire_output(h.e("wheel"), "OnInteractStop")
+    s.run(2.0)
+    h.e("mover").SetAbsOrigin(h.e("mover"), h.lua.globals().Vector(100, 0, 384))     # (within the 20 s it's ours)
+    s.run(2.0)
+    assert float(fired_inputs(g, g.e("mover"), "SetPosition")[-1]) > 0.99
+    assert s.errors() == {}
+
+
+@pytest.mark.parametrize("wheel,stays", [(0, []), (1, ["4.0000"])])
+def test_only_a_door_wound_open_stays_there(wheel, stays):
+    """The winch must still go back down once the bar is pulled out; a roller door's crank must not."""
+    m = WINDERS[wheel]
+    s = winch_session(*m[:5], 0.0)
+    h, g = s.host, s.guest
+    h.fire_output(h.e("wheel"), "OnInteractStart")
+    wind(s, h, *m[3:], 0.0, 1.0)
+    s.run(0.5)
+    h.fire_output(h.e("wheel"), "OnCompletionA")
+    s.run(0.5)
+    assert fired_inputs(g, g.e("wheel"), "SetReturnToCompletionAmount") == stays
+    assert s.errors() == {}
+
+
+# ---- tripmines: disarmed or set off by one player, for both (HK.mine*) -----------------------------------
+MINE = "item_hlvr_weapon_tripmine"
+MINE_BOOM = "particles/entity/env_explosion/explosion_tripmine.vpcf"
+
+
+def mine_session(name="", map="a3_hotel_street", **kw):
+    """Two mines 24 apart, as in the processing plant; the host stands at them, the guest further off."""
+    sc = Scenario(map=map)
+    sc.add(MINE, key="mine", name=name, origin=(40, 0, 40)).add(MINE, key="mine2", name=name, origin=(40, 0, 64))
+    sc.place_player("host", (0, 0, 0)).place_player("guest", (600, 0, 0))
+    s = Session(sc, **kw)
+    s.run(0.5)
+    for g in (s.host, s.guest):
+        for k in ("mine", "mine2"):
+            g.record_output(g.e(k), "OnExplode")
+    return s
+
+
+def alive(g, key):
+    return bool(g.lua.globals().IsValidEntity(g.e(key)))
+
+
+def disarmed(g, key):
+    return fired_inputs(g, g.e(key), "DeactivateMine") != [] and fired_inputs(g, g.e(key), "PreventTripping") != []
+
+
+@pytest.mark.parametrize("doer", ["host", "guest"])
+def test_a_mine_disarmed_by_one_is_disarmed_for_both(doer):
+    s = mine_session()
+    me, other = (s.host, s.guest) if doer == "host" else (s.guest, s.host)
+    for out in ("OnPuzzleSuccess", "OnHackSuccess", "OnHackSuccessAnimationComplete"):
+        me.fire_output(me.e("mine"), out)
+    s.run(1.0)
+    assert disarmed(other, "mine") and alive(other, "mine")
+    assert not disarmed(other, "mine2")
+    assert not disarmed(me, "mine")                          # (nothing comes back)
+    assert s.errors() == {}
+
+
+@pytest.mark.parametrize("doer", ["host", "guest"])
+@pytest.mark.parametrize("first", [False, True])
+def test_a_mine_set_off_by_one_is_gone_for_both(doer, first):
+    s = mine_session()
+    me, other = (s.host, s.guest) if doer == "host" else (s.guest, s.host)
+    if first:                                                # (disarmed before: theirs to throw or plant again)
+        me.fire_output(me.e("mine"), "OnHackSuccess")
+        s.run(1.0)
+    me.fire_output(me.e("mine"), "OnExplode")
+    s.run(1.0)
+    assert len(other.outputs_fired(other.e("mine"), "OnExplode")) == 1       # the level's door, its soldiers
+    assert not alive(other, "mine") and alive(other, "mine2")
+    assert list(other.F.particles.values()).count(MINE_BOOM) == 1
+    assert len(me.outputs_fired(me.e("mine"), "OnExplode")) == 1
+    assert s.errors() == {}
+
+
+def test_both_mines_going_off_at_once_takes_no_other_mine():
+    """Ours is gone already when theirs is reported: the one next to it must stay."""
+    s = mine_session(name="tripwire_room_tripmine")
+    ref = s.host.ref_of(s.host.e("mine"))
+    s.guest.e("mine").Kill(s.guest.e("mine"))
+    s.run(0.5)
+    s.inject(1, 2, "io %s OnExplode" % ref)
+    s.run(1.0)
+    assert alive(s.guest, "mine2") and s.guest.outputs_fired(s.guest.e("mine2"), "OnExplode") == []
+    assert s.errors() == {}
+
+
+def take(s, g, key, to=None):
+    """g takes a mine off the wall, and carries it somewhere."""
+    mine, hand = g.e(key), list(g.player._hmd._hands.values())[0]
+    hand.SetAbsOrigin(hand, mine.GetOrigin(mine))
+    g.fire_event("item_pickup", userid=1 if g is s.host else 2, item=MINE, item_name="", wasparentedto=0)
+    for i in range(1, 21 if to else 0):
+        at = g.lua.globals().Vector(40 + (to[0] - 40) * i / 20, to[1] * i / 20, 40)
+        mine._vel = g.lua.globals().Vector(-150, 0, 0)
+        mine.SetAbsOrigin(mine, at)
+        hand.SetAbsOrigin(hand, at)
+        s.run(0.05)
+
+
+@pytest.mark.parametrize("doer", ["host", "guest"])
+@pytest.mark.parametrize("told", [True, False])
+def test_taking_and_using_a_disarmed_mine_leaves_the_others_on_the_wall(doer, told):
+    s = mine_session()
+    me, other = (s.host, s.guest) if doer == "host" else (s.guest, s.host)
+    me.fire_output(me.e("mine"), "OnHackSuccess")
+    s.run(1.0)
+    me.teleport_player((0, 0, 0))
+    take(s, me, "mine", to=(-160, 0))
+    if not told:                                             # (the pickup event never came)
+        me.e("mine").Attribute_SetIntValue(me.e("mine"), "amp_had", 0)
+        me.e("mine").Attribute_SetIntValue(me.e("mine"), "amp_held", 0)
+    s.run(1.0)
+    at = other.e("mine").GetOrigin(other.e("mine"))
+    assert (at.x, at.y, at.z) == (40, 0, 40)
+    me.fire_output(me.e("mine"), "OnExplode")
+    s.run(1.0)
+    assert alive(other, "mine")
+    assert list(other.F.particles.values()).count(MINE_BOOM) == 1            # seen where it went off
+    assert len(other.outputs_fired(other.e("mine"), "OnExplode")) == 1       # what the level hangs on it
+    assert len(me.outputs_fired(me.e("mine"), "OnExplode")) == 1
+    other.teleport_player((0, 0, 0))                         # then theirs, used as well
+    take(s, other, "mine")
+    n = list(me.F.particles.values()).count(MINE_BOOM)
+    s.run(1.0)
+    other.fire_output(other.e("mine"), "OnExplode")
+    s.run(1.0)
+    assert list(me.F.particles.values()).count(MINE_BOOM) == n + 1
+    assert s.errors() == {}
+
+
+def test_an_armed_mine_on_a_moving_door_is_still_shared():
+    """a4_c17_zoo: two mines sit on a door that goes up. Moved isn't taken."""
+    s = mine_session(map="a4_c17_zoo")
+    for g in (s.host, s.guest):
+        g.e("mine").SetAbsOrigin(g.e("mine"), g.lua.globals().Vector(40, 0, 140))
+    s.run(0.5)
+    s.host.fire_output(s.host.e("mine"), "OnHackSuccess")
+    s.run(1.0)
+    assert disarmed(s.guest, "mine")
+    s.host.fire_output(s.host.e("mine2"), "OnExplode")
+    s.run(1.0)
+    assert not alive(s.guest, "mine2")
+    assert s.errors() == {}
+
+
+def test_the_hotel_streets_soldiers_come_once():
+    s = mine_session()
+    relay = "167_18945_bridge_squad_relay_spawn"
+    r = s.guest.spawn("logic_relay", name="[PR#]" + relay, origin=(100, 0, 0))
+    s.host.fire_output(s.host.e("mine"), "OnHackSuccess")
+    s.run(1.0)
+    take(s, s.host, "mine", to=(-160, 0))
+    s.host.fire_output(s.host.e("mine"), "OnExplode")
+    s.run(1.0)
+    assert fired_inputs(s.guest, r, "Disable") == [""]
+    assert s.errors() == {}
+
+
+def test_a_disarmed_mine_is_disarmed_again_after_a_load():
+    s = mine_session()
+    s.host.fire_output(s.host.e("mine"), "OnHackSuccess")
+    s.run(1.0)
+    g = s.guest
+    n = len(fired_inputs(g, g.e("mine"), "DeactivateMine"))
+    g.A.World.Start()
+    s.run(0.5)
+    assert len(fired_inputs(g, g.e("mine"), "DeactivateMine")) == n + 1
+    assert fired_inputs(g, g.e("mine2"), "DeactivateMine") == []
+    assert s.errors() == {}
+
+
+def test_a_wheel_whose_door_is_missing_sends_nothing_rather_than_a_wrong_height():
+    m = WINDERS[0]
+    s = winch_session(*m[:5], 1.0)
+    h, g = s.host, s.guest
+    h.e("mover").Kill(h.e("mover"))
+    s.run(0.2)
+    h.fire_output(h.e("wheel"), "OnInteractStart")
+    for v in (0.2, 0.6, 0.9, 0.1):
+        h.e("wheel").SetCycle(h.e("wheel"), v)
+        s.run(0.3)
+    assert fired_inputs(g, g.e("mover"), "SetPosition") == []
+    s.inject(2, 1, "ai %s 8.0000 5.0000" % g.ref_of(g.e("wheel")))
+    s.run(0.5)
+    assert float(fired_inputs(g, g.e("mover"), "SetPosition")[-1]) == 1.0
+    assert s.errors() == {}
+
+
+def test_a_mine_we_took_ourselves_stays_ours():
+    s = mine_session()
+    g = s.guest
+    s.host.fire_output(s.host.e("mine"), "OnHackSuccess")
+    s.run(1.0)
+    g.e("mine").Attribute_SetIntValue(g.e("mine"), "amp_had", 1)
+    s.host.fire_output(s.host.e("mine"), "OnExplode")
+    s.run(1.0)
+    assert alive(g, "mine") and len(g.outputs_fired(g.e("mine"), "OnExplode")) == 1
+    assert s.errors() == {}
+
+
+def test_the_trap_rooms_mines_kill_only_whoever_set_them_off():
+    s = mine_session(name="[PR#]270_trip_mine_item_1", map="a3_c17_processing_plant")
+    s.host.fire_output(s.host.e("mine"), "OnExplode")
+    s.run(1.0)
+    assert not alive(s.guest, "mine")
+    assert s.guest.outputs_fired(s.guest.e("mine"), "OnExplode") == []
+    assert s.errors() == {}
+
+
+def test_the_socket_on_a_mine_says_which_was_hacked():
+    s = mine_session()
+    h = s.host
+    plug = h.spawn("info_hlvr_holo_hacking_plug", name="31_tripmine_hacking_plug", origin=(40, 0, 60))
+    h.A.World.OnLocalOutput("OnHackSuccess", plug, None)
+    s.run(1.0)
+    assert disarmed(s.guest, "mine2") and not disarmed(s.guest, "mine")
+    assert s.errors() == {}
+
+
+@pytest.mark.parametrize("told", [False, True])
+def test_the_games_event_is_enough_when_no_output_comes(told):
+    s = mine_session()
+    h = s.host
+    hand = list(h.player._hmd._hands.values())[0]
+    hand.SetAbsOrigin(hand, h.lua.globals().Vector(38, 0, 66))
+    if told:
+        h.fire_output(h.e("mine"), "OnHackSuccess")
+    h.fire_event("tripmine_hacked", userid=1)
+    s.run(2.0)
+    assert disarmed(s.guest, "mine") is told
+    assert disarmed(s.guest, "mine2") is not told
+    assert s.errors() == {}
+
+
+def test_a_mine_they_disarmed_works_again_once_in_our_hand():
+    s = mine_session()
+    g = s.guest
+    s.host.fire_output(s.host.e("mine"), "OnHackSuccess")
+    s.run(1.0)
+    assert fired_inputs(g, g.e("mine"), "AllowTripping") == []
+    g.teleport_player((20, 0, 0))
+    hand = list(g.player._hmd._hands.values())[0]
+    hand.SetAbsOrigin(hand, g.e("mine").GetOrigin(g.e("mine")))
+    g.fire_event("item_pickup", userid=2, item=MINE, item_name="", wasparentedto=0)
+    s.run(0.5)
+    assert len(fired_inputs(g, g.e("mine"), "AllowTripping")) == 1
     assert s.errors() == {}

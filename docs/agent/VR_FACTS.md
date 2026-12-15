@@ -32,6 +32,10 @@ The patterns behind the bugs found so far. Check new work against them.
 - **A crank** (`prop_animinteractable`, `hand_crank_wheel.vmdl`) drives its door through `Position`, returns to 0 when
   let go (`returntocompletion`), and is disabled by its completion through a relay. Replaying only the completion locks
   it with the door shut.
+- **A `prop_animinteractable`'s numbers:** completion counts turns, 0 to `limitforward` (`SetCompletionValue`,
+  `SetReturnToCompletionAmount`, `targetcompletionvalue*`); `Position` is 0 to 1 over that range (it feeds
+  `func_movelinear.SetPosition`, and a `math_remap` from 0-1 behind a wheel of 25 turns); `GetCycle` is the animation. They
+  only agree when `limitforward` is 1. `HK.WINDERS` measures what the wheel moves instead.
 - **An output in a class that isn't shared** can be what opens the way: a padlock's `OnTakeDamage` unlocks the door,
   while its breaking (shared) only removes it. Wiring that looks fine isn't enough: check what the mod really does with
   each object in the chain.

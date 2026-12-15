@@ -709,7 +709,9 @@ namespace AlyxMP
                 var theirs = Clean.Build(f.Length > 6 ? f[6] : null);
                 var ours = PlayLogs.BuildId(hla);
                 Trace?.Invoke($"player {np.Id} has AlyxMP build {theirs ?? "unknown"}, we have {ours}");
-                if (theirs != ours)
+                // (one of us can't read its own files: that says nothing about the builds being different)
+                bool unread = ours == "unknown" || (f.Length > 6 && f[6] == "unknown");
+                if (theirs != ours && !unread)
                 {
                     const string mix = "Heads up: you have different builds of AlyxMP. Install the same AlyxMP-Setup on both PCs.";
                     Log?.Invoke(mix);

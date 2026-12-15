@@ -78,7 +78,7 @@ The rest, by map, is fine as it is, for the reason given.
 | Name | Why it's fine |
 |---|---|
 | `12712_shotgun_wheel`, `12712_*_fake_brick_wall` | The winch bar follows as an object; the wall belongs to the zombie's scene |
-| `darkness_exit_tp_clip` | Taking the flashlight: each player has their own |
+| `darkness_exit_tp_clip` | Taking the flashlight, shared (`HK.LOOSE`); each player has their own flashlight |
 | `8999_*_cfence_barrier_brush` | Power routed by the toner puzzle, the same in both games. Whoever is at the puzzle can open what they shut |
 
 ## a2_pistol
@@ -142,7 +142,7 @@ The rest, by map, is fine as it is, for the reason given.
 
 | Name | Why it's fine |
 |---|---|
-| `167_18945_trip_door_*` | Each player's own tripmine; hacking it is shared |
+| `167_18945_trip_door_*` | Set off by one player's tripmine, for both (`HK.mineHeard`) |
 | `elev_button_elevator`, `elev_anim_door`, `elev_clip_while_moving` | `HK.LIFTS` |
 | `@pod_shell` | Locks once open |
 

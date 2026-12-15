@@ -37,6 +37,14 @@ opens)?
 - [ ] **Padlocks:** one of you shoots a padlock off a door. Is it unlocked for both? Try one with the other player far
   away. (The first: the gate at the end of chapter 1, after Russell's lab.)
 - [ ] **Crank-driven roller doors** (chapters 2-3): open for the other player without cranking?
+- [ ] While one of you turns a crank, does the door rise smoothly for the other too, to the same height?
+- [ ] The **corpse hanging with the shotgun** (chapter 3): one of you works the winch. Does the corpse move smoothly for the
+  other, without stretching? Can you both still take a shotgun?
+- [ ] The **flashlight** (chapter 3): one of you takes it. Do the black headcrabs come for both at the same time, and can the
+  other still take their own flashlight?
+- [ ] **Tripmines** (chapters 3-4): one of you disarms a mine. Does its beam go out for the other? Set one off from a
+  distance: is it gone for both, without hurting the player who was away? Once one is
+  disarmed, can each of you take and use your own?
 - [ ] **Push buttons** (the kind you push in by hand): do they open things for the other player too?
 - [ ] Train yard, control room: one of you pulls the console's handle out. Does the forcefield go for both?
 - [ ] Station street: one of you uses the keycard on a door. Is it unlocked for both? Also the sliding window there, and

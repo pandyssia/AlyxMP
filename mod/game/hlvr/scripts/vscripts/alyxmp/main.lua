@@ -2129,6 +2129,7 @@ listen("break_prop", function(info) if A.World and info.entindex then A.World.On
 listen("break_breakable", function(info) if A.World and info.entindex then A.World.OnBreak(info.entindex) end end)
 listen("physgun_pickup", function(info) if A.World and info.entindex and mpActive() then A.World.OnPickup(info.entindex) end end)
 listen("player_shoot", function() localShot() end)
+listen("tripmine_hacked", function() if A.World and A.World.MineHacked then A.World.MineHacked() end end)
 
 ---------------------------------------------------------------------------------------------------
 -- Glow HUD (NoVR). The game draws the numbers, the dots and the icons itself. What it

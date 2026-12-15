@@ -8,7 +8,7 @@ the launcher's C# validation, or timing on a real network.
 ## Run
 - `devtools\luatest\run.ps1 [pytest args]`: creates `.venv` (lupa, pytest) if missing, runs everything.
 - `devtools\luatest\.venv\Scripts\python -I devtools\luatest\run_tests.py [pytest args]`. Exit code 0 = pass.
-  171 pass, none marked xfail. (xfail = known bug still present, counts as a pass; XPASS = a fix landed: remove the
+  208 pass, none marked xfail. (xfail = known bug still present, counts as a pass; XPASS = a fix landed: remove the
   `known_bug(...)` marker; `--runxfail` shows why one fails.)
 - One test: `... run_tests.py -k C1`.
 - Python deps: `-I` isolates from the cwd; `run_tests.py` adds this folder to `sys.path` itself.
