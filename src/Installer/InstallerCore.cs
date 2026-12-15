@@ -207,6 +207,11 @@ namespace AlyxMP
             if (removeNoVR && File.Exists(ModFiles.NoVRFileList(hla)))
                 novrFiles = File.ReadAllLines(ModFiles.NoVRFileList(hla)).Where(l => l.Trim().Length > 0).ToList();
 
+            // the game stops loading the mod first: if a file turns out to be locked, nothing points at missing scripts
+            ModFiles.RemoveHook(hla);
+            ModFiles.RemoveNoVRUseHook(hla);
+            ModFiles.RemoveHud(hla);
+            ModFiles.RemoveAutoReload(hla);
             DeleteDir(ModFiles.ScriptsDir(hla));
             // the other players' avatar: its model and animation graph
             DeleteDir(Path.Combine(GamePaths.Hlvr(hla), "models", "alyxmp"));
@@ -214,10 +219,6 @@ namespace AlyxMP
             // the panel layout of the name tags drawn in the world
             try { File.Delete(Path.Combine(GamePaths.Hlvr(hla), "panorama", "layout", "alyxmp_nametag.vxml_c")); } catch (Exception) { }
             try { File.Delete(Path.Combine(GamePaths.Hlvr(hla), "panorama", "styles", "alyxmp_nametag.vcss_c")); } catch (Exception) { }
-            ModFiles.RemoveHook(hla);
-            ModFiles.RemoveNoVRUseHook(hla);
-            ModFiles.RemoveHud(hla);
-            ModFiles.RemoveAutoReload(hla);
             DeleteDir(ModFiles.LauncherDir(hla));
             foreach (var dir in new[] { StartMenuDir(), Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory) })
             {

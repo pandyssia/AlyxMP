@@ -53,8 +53,8 @@ Lua is in `mod/game/hlvr/scripts/vscripts/alyxmp/`, C# in `src/`.
 | `Launcher/Updater.cs`, `Upnp.cs`, `MenuKeys.cs`, `Settings.cs` | Self-update from pandyssia/AlyxMP's releases, UPnP, NoVR ESC key hook, settings |
 | `Common/ModFiles.cs` | Everything written into the game folder (hooks, NoVR patches, HUD VPK, auto-reload weapon scripts) |
 | `Common/GamePaths.cs`, `Vpk.cs`, `Theme.cs`, `ConfirmForm.cs` | Steam and HLA path discovery, VPK writer and reader, UI theme and the "are you sure" window (launcher and installer share both) |
-| `Installer/*` | Installer that embeds the launcher and mod files. Never installs NoVR; uninstall offers to remove one that's there |
-| `build.ps1` | Builds the launcher, then the installer -> `dist/AlyxMP-Setup.exe` (a .NET SDK that targets net48; .NET 10 works). A build can embed stale Lua: delete `src\Installer\obj` first |
+| `Installer/*` | Installer that embeds the launcher and mod files. Never installs NoVR; uninstall offers to remove one that's there. Without write access it restarts as administrator and carries on with the same job (`--auto`, or `--uninstall [--remove-novr]`) |
+| `build.ps1` | Builds the launcher, then the installer -> `dist/AlyxMP-Setup.exe` (a .NET SDK that targets net48; .NET 10 works). It clears `src\Installer\obj` first, or the build could embed stale Lua |
 | `devtools/luatest/` | Offline two-game test harness for the Lua |
 | `devtools/vpkgrep.py`, `ents.py` | VPK reader; map entity dumper |
 | `devtools/scan_scripted.py`, `scan_blockers.py`, `gen_trigger_rules.py` | Campaign scans: what shuts behind a player (SCRIPTED_MOMENTS.md), what can block one against what world.lua shares (BLOCKERS.md), and the ambush triggers: `python -I devtools\gen_trigger_rules.py "<HLA>\game\hlvr\maps" mod\game\hlvr\scripts\vscripts\alyxmp\trigger_rules.lua` |
@@ -107,8 +107,9 @@ Each frame is 1 byte `Msg`, a 4-byte little-endian length, then the payload: tab
   it with `Clean.*`; never forward raw text. Guest world messages go through `Clean.GuestWorld` (only player-caused
   kinds, exact field counts, at most 400 damage) plus range checks from the guest's position (`WorldRange`). Host-only
   kinds are `nh np ne na pa` (`Clean.HostOnlyWorld`).
-- **Rate limits** (`Session.Limits`, `AllowedWorld`): State 40/s. Streamed world kinds (`p pr ai gn lp`) 120/s, or 360/s
-  with the host's LAN mode on (`LanWorldLimit`); over it they're dropped, never counted. One-off kinds have their own
+- **Rate limits** (`Session.Limits`, `AllowedWorld`): State 40/s. Streamed world kinds 120/s, or 360/s with the
+  host's LAN mode on (`LanWorldLimit`), `p gn` and `ai lp` each from their own bucket; over it they're dropped, never
+  counted. One-off kinds (`pr` too: it's sent once) have their own
   80/s, burst 800 (`WorldEventLimit`); only their drops count toward the 400-in-10-s disconnect (`CountDrop`).
 
 ## `[AMP]` verbs (Lua -> launcher)
@@ -164,7 +165,8 @@ the rest. A guest stops putting an object where the host's audit (`pa`) says aft
 **Enemies.** Every game keeps its own copy, steered toward the host's position (`NPC_STEER` 56, teleported past
 `NPC_TELEPORT` 240), only while the host's copy is in combat. A guest's damage goes out as `nd`, and the host applies it
 from that guest's avatar bullseye. Every 4 s the host sends an audit (`na`) of its living enemies. Guests pair theirs
-with it (by name, then nearest of the kind, then any of the kind), remove ghosts (enemies only they have), and request a
+with it (by name, then nearest of the kind, then any of the kind; a named ref's kind comes from an enemy of that name
+here, and one with none still counts as missing), remove ghosts (enemies only they have), and request a
 resync after 3 audits that list 3 or more enemies they can't pair. Review HIGH-3: no ghosts are removed for
 `HK.AMBUSH_SETTLE` 90 s after the guest set off a trigger (`W.ownTgAt`), and no resync is requested while a trigger is
 held back or for `HK.AMBUSH_CATCHUP` 30 s after one fired here (`W.tgFiredAt`).

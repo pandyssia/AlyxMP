@@ -6,6 +6,8 @@ $root = $PSScriptRoot
 dotnet build "$root\src\Launcher\Launcher.csproj" -c Release -o "$root\build\launcher" -nologo -v quiet
 if ($LASTEXITCODE -ne 0) { throw "launcher build failed" }
 
+# (it would pack the Lua files of an earlier build otherwise)
+if (Test-Path "$root\src\Installer\obj") { Remove-Item -Recurse -Force "$root\src\Installer\obj" -Confirm:$false }
 dotnet build "$root\src\Installer\Installer.csproj" -c Release -o "$root\build\installer" -nologo -v quiet
 if ($LASTEXITCODE -ne 0) { throw "installer build failed" }
 

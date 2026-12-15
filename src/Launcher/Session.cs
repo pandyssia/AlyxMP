@@ -33,6 +33,7 @@ namespace AlyxMP
         public readonly Dictionary<Msg, Bucket> Limits = new Dictionary<Msg, Bucket>();
         public int Dropped;
         public DateTime DroppedSince;
+        public Bucket WorldFollow;       // host side: what they work or ride (Session.AllowedWorld)
         public Bucket WorldEvents;       // host side: their one-off world events (Session.AllowedWorld)
 
         public string Map => Last?.Map ?? RosterMap;
@@ -146,6 +147,10 @@ namespace AlyxMP
         DateTime welcomedAt;
         DateTime lastSyncData = DateTime.MinValue;   // when the host's save last came in
         bool joinSynced;                 // loaded the host's world since joining
+        int syncTries;                   // syncs in a row that came to nothing
+        const int MaxSyncTries = 3;
+        int joinAttempt;                 // which join is under way: one that was called off doesn't count any more
+        bool connecting;
         DateTime lastAutoSync = DateTime.MinValue;
 
         public bool IsHost { get; private set; }
@@ -292,6 +297,8 @@ namespace AlyxMP
             joinPassword = pw ?? "";
             Status = $"Connecting to {host}:{port}...";
             Log?.Invoke(Status);
+            connecting = true;
+            var attempt = joinAttempt;
             Publish();
             Task.Run(() =>
             {
@@ -307,12 +314,19 @@ namespace AlyxMP
                     var why = (e as AggregateException)?.InnerException?.Message ?? e.Message;
                     Post(() =>
                     {
+                        if (attempt != joinAttempt) return;
+                        connecting = false;
                         Log?.Invoke($"Couldn't connect to {host}:{port}: {why}");
                         Fail("Couldn't reach the host - are they hosting?");
                     });
                     return;
                 }
-                Post(() => OnConnected(c));
+                Post(() =>
+                {
+                    if (attempt != joinAttempt) { c.Close(); return; }     // (stopped, or hosting by now)
+                    connecting = false;
+                    OnConnected(c);
+                });
             });
         }
 
@@ -325,7 +339,13 @@ namespace AlyxMP
 
         void DoStop()
         {
-            if (Problem != null) { Problem = null; Status = "Not in a session"; }
+            joinAttempt++;
+            if (Problem != null || connecting) { Problem = null; Status = "Not in a session"; Publish(); }
+            connecting = false;
+            levelChange = false;
+            levelFrom = null;
+            arrived.Clear();
+            syncTries = 0;
             if (!Active && listener == null && server == null) return;
             try { listener?.Stop(); } catch (Exception) { }
             listener = null;
@@ -556,7 +576,7 @@ namespace AlyxMP
             Trace?.Invoke($"dropped from player {from}: {kind}, {why}{(detail == null ? "" : ": " + Clean.Chat(detail))}");
         }
 
-        static bool Streamed(string kind) => kind == "p" || kind == "pr" || kind == "ai" || kind == "gn" || kind == "lp"
+        static bool Streamed(string kind) => kind == "p" || kind == "ai" || kind == "gn" || kind == "lp"
             || kind == "np" || kind == "nh" || kind == "na" || kind == "pa";
 
         static string Kind(string payload)
@@ -609,15 +629,18 @@ namespace AlyxMP
         /// enemy's aim) are sent many times a second and the next one replaces the last: over the allowance they're
         /// dropped, never a reason to disconnect (knocking over a stack of boxes streams them all). One-off events
         /// (a pickup, a trigger, a kill) are never re-sent, so they get a separate, generous allowance that
-        /// streaming can't use up; only a flood of those counts against the guest (review HIGH-5).
+        /// streaming can't use up; only a flood of those counts against the guest (review HIGH-5). Where an object
+        /// came to rest (pr) is a one-off too. Wheels and lifts (ai, lp) end with an update that matters, so moving
+        /// objects don't use up theirs.
         /// </summary>
         bool AllowedWorld(Player p, string kind)
         {
-            if (kind == "p" || kind == "pr" || kind == "ai" || kind == "gn" || kind == "lp")
+            if (kind == "p" || kind == "ai" || kind == "gn" || kind == "lp")
             {
                 // a LAN-mode host takes LAN-mode guests' faster object updates (world.lua: 30 a second for each
                 // moving object, against 15); the network can carry it
                 var lim = lanOn ? LanWorldLimit : Limits[Msg.World];
+                if (kind == "ai" || kind == "lp") return (p.WorldFollow ??= new Bucket(lim[0], lim[1])).Take();
                 if (!p.Limits.TryGetValue(Msg.World, out var s)) p.Limits[Msg.World] = s = new Bucket(lim[0], lim[1]);
                 return s.Take();
             }
@@ -1332,6 +1355,7 @@ namespace AlyxMP
         void OnLocalTransition()
         {
             quietUntil = DateTime.UtcNow.AddSeconds(45);
+            if (!Active) return;         // (alone: nobody to wait for, not even after joining someone later)
             levelChange = true;
             levelFrom = game.Map;
         }
@@ -1400,6 +1424,7 @@ namespace AlyxMP
             if (host?.Last == null || host.Last.Map != map) return;
             placeAfterLoad = false;
             syncing = false;
+            syncTries = 0;
             mismatchSince = null;
             if (pendingJournal != null && map == pendingMap)
             {
@@ -1755,7 +1780,16 @@ namespace AlyxMP
             {
                 syncing = false;
                 placeAfterLoad = false;
-                Log?.Invoke("Syncing with the host took too long - will try again.");
+                if (++syncTries < MaxSyncTries)
+                {
+                    joinSynced = false;       // (asks again below)
+                    Log?.Invoke("Syncing with the host took too long - trying again.");
+                }
+                else
+                {
+                    syncTries = 0;
+                    Log?.Invoke("Syncing with the host keeps failing. Press RELOAD HOST'S WORLD to try again.");
+                }
             }
             var host = HostPlayer;
             if (host == null || !host.InLevel(now) || syncing || now < quietUntil || !game.Connected || !game.ModReady)

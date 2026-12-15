@@ -72,6 +72,9 @@ namespace AlyxMP
         readonly StartupAction startup;
         readonly MenuKeys menuKeys;
         int mappedPort;
+        volatile int hostRun;            // which hosting it is: the router may answer after it has ended
+        Task closingPort;
+        bool fillingLan;                 // the list is being filled again: not the player picking a game
         string shareAddress;
         string joinCode;
         bool suppressAutoLaunch;
@@ -248,7 +251,7 @@ namespace AlyxMP
             lanList.IntegralHeight = false;
             lanList.SelectedIndexChanged += (s, e) =>
             {
-                if (lanList.SelectedItem is LanGame g) joinBox.Text = g.Address;
+                if (!fillingLan && lanList.SelectedItem is LanGame g) joinBox.Text = g.Address;
             };
             lanList.DoubleClick += (s, e) => { if (lanList.SelectedItem is LanGame g) JoinLan(g); };
             var addrLabel = Theme.Label("Address");
@@ -472,14 +475,25 @@ namespace AlyxMP
             if (upnpCheck.Checked)
             {
                 AddLog("Asking your router to open port " + port + "...", Theme.Muted);
+                var run = hostRun;
                 Task.Run(() =>
                 {
                     var ip = Upnp.Open(port, out var error);
+                    if (run != hostRun)
+                    {
+                        if (ip != null) Upnp.Close(port);
+                        return;
+                    }
                     Ui(() =>
                     {
+                        if (run != hostRun)
+                        {
+                            if (ip != null) Task.Run(() => Upnp.Close(port));
+                            return;
+                        }
+                        if (ip != null) mappedPort = port;      // (open, whether or not it told us its address)
                         if (ip != null && ip != "?")
                         {
-                            mappedPort = port;
                             ShowShare($"{ip}:{port}", "Friends join with: ");
                             AddLog($"Port {port} is open. Friends can join with {ip}:{port}", Theme.Good);
                         }
@@ -586,15 +600,22 @@ namespace AlyxMP
             var shown = lanList.Items.Cast<LanGame>().ToList();
             if (shown.Count != games.Count || shown.Where((g, i) => g.Key != games[i].Key || g.ToString() != games[i].ToString()).Any())
             {
-                var keep = (lanList.SelectedItem as LanGame)?.Key;
+                var old = lanList.SelectedItem as LanGame;
+                var keep = old?.Key;
+                // (the address follows the picked game, unless the player typed another since)
+                bool follow = old != null && joinBox.Text == old.Address;
+                fillingLan = true;
                 lanList.BeginUpdate();
                 lanList.Items.Clear();
                 foreach (var g in games)
                 {
                     lanList.Items.Add(g);
-                    if (g.Key == keep) lanList.SelectedItem = g;
+                    if (g.Key != keep) continue;
+                    lanList.SelectedItem = g;
+                    if (follow) joinBox.Text = g.Address;
                 }
                 lanList.EndUpdate();
+                fillingLan = false;
             }
             lanHint.Text = session.Active ? "" : games.Count == 0
                 ? "Looking for games on your network..."
@@ -604,11 +625,12 @@ namespace AlyxMP
         void LeaveSession()
         {
             session.Stop();
+            hostRun++;
             if (mappedPort != 0)
             {
                 var p = mappedPort;
                 mappedPort = 0;
-                Task.Run(() => Upnp.Close(p));
+                closingPort = Task.Run(() => Upnp.Close(p));
             }
             shareLabel.Text = "";
             shareAddress = null;
@@ -1002,6 +1024,7 @@ namespace AlyxMP
             SaveSettings();
             refresh.Stop();
             LeaveSession();
+            try { closingPort?.Wait(3000); } catch (Exception) { }     // (the process ends with us: let the router hear it)
             session.Dispose();
             menuKeys.Dispose();
             base.OnFormClosing(e);

@@ -25,6 +25,11 @@ opens)?
 **Confirmed in earlier sessions** (only note it if it breaks): the games-on-your-network list, LAN mode switching on,
 **Go to them**, batteries, hacking puzzle unlocks, health stations.
 
+**Joining**
+- [ ] Finish a level alone with the launcher open, then join or host. Does the game run straight away, without pausing for
+  about a minute?
+- [ ] In fights, does the guest's world reload more often than it used to? Note where.
+
 **Doors, vents and windows**
 - [ ] The **vent** before Eli's hallway (chapter 1): one of you opens it. Does it stay up for both, and can both climb
   through? Another time, let the other player open it.

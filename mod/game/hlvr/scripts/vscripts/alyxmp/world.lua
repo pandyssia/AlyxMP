@@ -3103,6 +3103,13 @@ local function onAudit(entries)
             table.insert(mine[h], e)
         end
     end
+    local byName = {}                      -- a name says nothing about the kind: ours of that name do
+    for h, list in pairs(mine) do
+        for _, e in ipairs(list) do
+            local name = infoOf(e).ref:match("^(=[^@]+)@")
+            if name then byName[name] = h end
+        end
+    end
     local taken = {}                       -- ours -> the host's entry it's paired with now
     local function take(en, e)
         taken[e] = en
@@ -3110,7 +3117,7 @@ local function onAudit(entries)
     end
     -- 1. by name (or the pairing we already had)
     for _, en in ipairs(entries) do
-        en.h = kindOf(en.ref)
+        en.h = kindOf(en.ref) or byName[en.ref:match("^(=[^@]+)@") or ""]
         W.hostPos[en.ref] = en.pos
         local e = resolve(en.ref, NPC_TOLERANCE)
         if e and IsValidEntity(e) and e:IsAlive() and isNpc(e) and not taken[e] then take(en, e) end
@@ -3147,11 +3154,12 @@ local function onAudit(entries)
     au.unpaired = au.unpaired or {}
     local unpaired = {}
     for _, en in ipairs(entries) do
-        if not en.e and en.h then
+        -- (kind unknown: one with a name that we have nothing of. It counts as missing all the same)
+        if not en.e then
             unpaired[en.ref] = (au.unpaired[en.ref] or 0) + 1
             if unpaired[en.ref] >= 2 then
                 local best, bestD = nil, math.huge
-                for _, c in ipairs(mine[en.h] or {}) do
+                for _, c in ipairs(en.h and mine[en.h] or {}) do
                     if not taken[c] and (au.misses[c] or 0) >= 1 then
                         local d = (c:GetOrigin() - en.pos):Length()
                         if d < bestD then best, bestD = c, d end

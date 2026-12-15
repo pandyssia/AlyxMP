@@ -828,6 +828,32 @@ def test_enemy_only_in_the_guests_world_is_removed_as_a_ghost():
     assert ghost_was_removed(s, z)
 
 
+@pytest.mark.parametrize("named", [False, True])
+def test_a_guest_missing_the_hosts_enemies_asks_for_its_world(named):
+    """Most of the campaign's enemies have names, and those were never counted as missing."""
+    s = world_session()
+    for i in range(4):
+        s.host.spawn("npc_zombie", name="ambush_%d" % i if named else "", origin=(300 + 200 * i, 300, 0),
+                     model="models/zombie.vmdl")
+    s.run(40.0)
+    assert len(s.guest.amp_lines("resync")) >= 1
+    assert s.errors() == {}
+
+
+def test_enemies_of_the_same_name_first_seen_elsewhere_are_paired_not_replaced():
+    s = world_session()
+    s.guest.teleport_player((-3000, 0, 0))
+    ours = []
+    for i in range(4):
+        kv = dict(name="ambush_%d" % i, model="models/zombie.vmdl")
+        s.host.spawn("npc_zombie", origin=(300 + 400 * i, 300, 0), **kv)
+        ours.append(s.guest.spawn("npc_zombie", origin=(300 + 400 * i, 900, 0), **kv))
+    s.run(40.0)
+    assert not any(ghost_was_removed(s, z) for z in ours)
+    assert s.guest.amp_lines("resync") == []
+    assert s.errors() == {}
+
+
 def test_guests_ambush_enemies_are_not_ghosts_while_the_hosts_trigger_waits():
     """Review HIGH-3: the guest walked into a trigger first; its enemies spawned here, the host's copy of the
     trigger waits for the host. They aren't removed as ghosts meanwhile."""
@@ -1096,6 +1122,19 @@ def test_weapon_upgrades_on_their_gun_reach_our_avatar_of_them():
     assert n == 1
     assert s.host.lua.eval("AMP.puppets[2].gunUp[1][1].model") == "models/weapons/vr_alyxgun/vr_alyxgun_attach_shroud.vmdl"
     assert s.errors() == {}
+
+
+def test_what_is_mounted_on_their_gun_goes_when_they_leave():
+    s = world_session()
+    h = s.host
+    h.lua.execute("""
+        local pp = AMP.puppets[2]
+        TEST_PART = SpawnEntityFromTableSynchronous("prop_dynamic_override", { targetname = "amp_pp", model = "models/x.vmdl" })
+        pp.upgradeEnts = { false, TEST_PART }""")
+    h.exec("amp_rm 2")
+    s.run(0.2)
+    assert h.lua.eval("IsValidEntity(TEST_PART)") is False
+    assert h.errors() in ({}, [])
 
 
 def test_a_hand_pose_helper_on_our_gun_is_never_sent():

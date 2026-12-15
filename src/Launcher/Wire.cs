@@ -185,9 +185,9 @@ namespace AlyxMP
     /// </summary>
     static class Clean
     {
-        static readonly Regex MapRx = new Regex(@"^[a-z0-9_]{1,64}$");
-        static readonly Regex ZoneRx = new Regex(@"^-?\d{1,6}_-?\d{1,6}_-?\d{1,6}$");
-        static readonly Regex ClassRx = new Regex(@"^[a-z0-9_]{1,48}$");
+        static readonly Regex MapRx = new Regex(@"^[a-z0-9_]{1,64}\z");
+        static readonly Regex ZoneRx = new Regex(@"^-?\d{1,6}_-?\d{1,6}_-?\d{1,6}\z");
+        static readonly Regex ClassRx = new Regex(@"^[a-z0-9_]{1,48}\z");
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
         public static string Name(string s)
@@ -218,15 +218,15 @@ namespace AlyxMP
 
         public static string Map(string s) => s != null && MapRx.IsMatch(s) ? s : null;
 
-        static readonly Regex WorldRx = new Regex(@"^[A-Za-z0-9 _.,:|+\-*/=#@]{1,480}$");
+        static readonly Regex WorldRx = new Regex(@"^[A-Za-z0-9 _.,:|+\-*/=#@]{1,480}\z");
 
         /// <summary>World-sync payloads go into console commands as-is, so only plain tokens are allowed.</summary>
         public static string World(string s) => s != null && WorldRx.IsMatch(s) && !s.Contains("//") ? s : null;
 
         // an entity as the mod names it: its own name or a hash (a spawner's enemies: hash#n), and where it
         // was first seen
-        static readonly Regex RefRx = new Regex(@"^(=[A-Za-z0-9_\-.]{1,64}|[0-9a-f]{1,8}(?:#\d{1,6})?)@(-?\d{1,6}),(-?\d{1,6}),(-?\d{1,6})$");
-        static readonly Regex OutputRx = new Regex(@"^On[A-Za-z0-9_]{1,48}$");
+        static readonly Regex RefRx = new Regex(@"^(=[A-Za-z0-9_\-.]{1,64}|[0-9a-f]{1,8}(?:#\d{1,6})?)@(-?\d{1,6}),(-?\d{1,6}),(-?\d{1,6})\z");
+        static readonly Regex OutputRx = new Regex(@"^On[A-Za-z0-9_]{1,48}\z");
         public const double MaxGuestDamage = 400;
 
         static bool Nums(string[] a, int from, int count, out double[] v)

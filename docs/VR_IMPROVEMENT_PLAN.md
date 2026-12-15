@@ -64,6 +64,8 @@ Finding numbers (C1, H1, M1...) and phase numbers are cited from the code and th
 | Falling, teleports | `fell:` and `tp:`; the `point_teleport` fallback is untested |
 | Host reloads | The guest's launcher says "The host loaded a save" |
 | Console limits | No "Command too long" |
+| Enemies | How often "Your world drifted from the host's" comes up now that named enemies count |
+| Joining after playing alone | No pause ("Stopped waiting for the others to load") |
 | Frame times | Not measured (15.1) |
 
 ---
@@ -122,7 +124,17 @@ The code and docs cite these as "review HIGH-1" and so on. The original, with it
 | **LOW-2, 3, 4, 5, 7** | Below | **Open** |
 | LOW-6 | Docs were stale | Fixed |
 
-The open ones:
+### From the sweep by portions (2026-12-15)
+
+| Finding | Status |
+|---|---|
+| `levelChange` stayed set after a level change made alone, or Stop: the first load after joining paused that game up to 75 s (`HoldTimeout`), and the host's reloads were ignored | Fixed: set only in a session, cleared by `DoStop` |
+| The audit never counted missing enemies that have names (most do), so a guest without them never asked for a resync | Fixed: `onAudit`. May mean more resyncs (at most one per 3 minutes) |
+| An object's last position (`pr`) was dropped when a guest moved a lot at once | Fixed: a one-off in `AllowedWorld` |
+| Uninstalling without write access installed instead; a locked file left the hook behind | Fixed, but the administrator restart hasn't been run |
+| A failed sync wasn't tried again in the host's level; a cancelled join could still connect; `$` let a final line break through `Clean.*`; gun upgrades left behind by an avatar; a router port left open; a typed address replaced | Fixed |
+
+The open ones from the code review:
 - **MEDIUM-2** (plausible). Following a remote prop calls `DisableMotion`, remembered only in `W.props`, which every map
   load and `script_reload_code` empties. A host save made while a guest moves a prop would keep it frozen, hanging in the
   air in every world loaded from it. Unconfirmed: that `DisableMotion` survives a save. Fix: set an `amp_frz` attribute

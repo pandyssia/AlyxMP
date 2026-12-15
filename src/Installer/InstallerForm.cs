@@ -26,7 +26,8 @@ namespace AlyxMP
         bool installed;
         readonly bool update;
 
-        public InstallerForm(string presetDir, bool? presetNoVR, bool autoInstall = false, bool shortcut = true, bool update = false)
+        public InstallerForm(string presetDir, bool? presetNoVR, bool autoInstall = false, bool shortcut = true, bool update = false,
+            bool autoUninstall = false, bool removeNoVR = false)
         {
             this.update = update;
             Text = "Alyx Multiplayer Setup";
@@ -76,7 +77,8 @@ namespace AlyxMP
             CheckDir();
             shortcutCheck.Checked = shortcut;
             // after "restart as administrator" setup carries on by itself
-            if (autoInstall) Shown += (s, e) => OnInstallClicked();
+            if (autoUninstall) Shown += (s, e) => Uninstall(Dir, removeNoVR);
+            else if (autoInstall) Shown += (s, e) => OnInstallClicked();
         }
 
         string Dir => dirBox.Text.Trim().Trim('"');
@@ -110,7 +112,7 @@ namespace AlyxMP
             }
         }
 
-        bool EnsureWritable(string dir)
+        bool EnsureWritable(string dir, string restartArgs)
         {
             if (InstallerCore.CanWrite(GamePaths.Hlvr(dir))) return true;
             if (ConfirmForm.Ask(this, "Restart as administrator?", "Setup needs administrator rights to write to this folder.",
@@ -119,7 +121,7 @@ namespace AlyxMP
                 try
                 {
                     Process.Start(new ProcessStartInfo(Application.ExecutablePath,
-                        $"--dir \"{dir}\" --no-novr {(shortcutCheck.Checked ? "" : "--no-shortcut")} --auto{(update ? " --update" : "")}") { Verb = "runas", UseShellExecute = true });
+                        $"--dir \"{dir.TrimEnd('\\')}\" {restartArgs}") { Verb = "runas", UseShellExecute = true });
                     Close();
                 }
                 catch (Exception) { }
@@ -137,7 +139,8 @@ namespace AlyxMP
                 return;
             }
             var dir = Dir;
-            if (!GamePaths.IsValidHla(dir) || !EnsureWritable(dir)) return;
+            if (!GamePaths.IsValidHla(dir) || !EnsureWritable(dir,
+                    $"--no-novr {(shortcutCheck.Checked ? "" : "--no-shortcut")} --auto{(update ? " --update" : "")}")) return;
             var opts = new InstallOptions { GameDir = dir, InstallNoVR = false, DesktopShortcut = shortcutCheck.Checked };
             Run(core => core.Install(opts, cancel.Token), ok =>
             {
@@ -157,7 +160,13 @@ namespace AlyxMP
             if (!ConfirmForm.Ask(this, "Remove AlyxMP?", "Half-Life: Alyx goes back to how it was. Your saves stay.", "YES, REMOVE")) return;
             bool removeNoVR = ModFiles.NoVRInstalled(dir) &&
                 ConfirmForm.Ask(this, "Also remove HLA NoVR?", "It's the mode for playing without a headset.", "YES, REMOVE", "NO, KEEP IT");
-            if (!EnsureWritable(dir)) return;
+            Uninstall(dir, removeNoVR);
+        }
+
+        /// <summary>Asked and answered already (here, or before setup restarted as administrator).</summary>
+        void Uninstall(string dir, bool removeNoVR)
+        {
+            if (!GamePaths.IsValidHla(dir) || !EnsureWritable(dir, "--uninstall" + (removeNoVR ? " --remove-novr" : ""))) return;
             Run(core => core.Uninstall(dir, removeNoVR), ok => { installed = false; CheckDir(); });
         }
 

@@ -207,6 +207,9 @@ end
 -- (re)initialisation: this file runs again on every map load and every launcher attach
 
 local function destroyPuppetEnts(pp)
+    -- (what's mounted on their gun, before the gun: nothing else would take it away)
+    for _, e in ipairs(pp.upgradeEnts or {}) do killEnt(e) end
+    pp.upgradeEnts = nil
     killEnt(pp.light)
     pp.light, pp.lightOn = nil, nil
     killEnt(pp.tag)

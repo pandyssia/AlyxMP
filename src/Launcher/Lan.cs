@@ -46,7 +46,7 @@ namespace AlyxMP
     {
         public const int Port = 27421;
         const string Magic = "AMPLAN1";
-        static readonly Regex CodeRx = new Regex(@"^[A-Z0-9]{4,12}$");
+        static readonly Regex CodeRx = new Regex(@"^[A-Z0-9]{4,12}\z");
 
         // ---------------------------------------------------------------- announcing (host)
 
