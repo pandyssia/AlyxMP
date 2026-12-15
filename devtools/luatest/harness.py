@@ -18,7 +18,8 @@ VSCRIPTS = REPO / "mod" / "game" / "hlvr" / "scripts" / "vscripts"
 FAKE_LUA = HERE / "fake_engine.lua"
 
 DT = 1 / 30           # default frame step (s)
-MAX_WORLD_CMD = 900   # Session.FlushWorld: one amp_w command is at most this many characters
+MAX_WORLD_CMD = 480   # Session.MaxConsoleChars: one amp_w command is at most this many characters
+MAX_WORLD_WORDS = 60  # Session.MaxConsoleWords (the console cuts a command past 64 words)
 MAX_WORLD_BATCH = 24
 
 
@@ -321,16 +322,19 @@ class Session:
             self._flush_world(dst, entries)
 
     def _flush_world(self, dst, entries):
-        """Session.FlushWorld: batches of at most 24 entries / 900 characters per amp_w command."""
+        """Session.FlushWorld: batches of at most 24 entries, 480 characters and 60 words per amp_w command."""
         sb = "amp_w"
         n = 0
+        words = 1
         due = self.host.now + self.latency
         for entry in entries:
-            if len(sb) + len(entry) + 3 > MAX_WORLD_CMD or n >= MAX_WORLD_BATCH:
+            w = 2 + entry.count(" ")
+            if n and (len(sb) + len(entry) + 3 > MAX_WORLD_CMD or words + w > MAX_WORLD_WORDS or n >= MAX_WORLD_BATCH):
                 self._queue.append((due, dst, sb))
-                sb, n = "amp_w", 0
+                sb, n, words = "amp_w", 0, 1
             sb += " ~ " + entry
             n += 1
+            words += w
         if len(sb) > 5:
             self._queue.append((due, dst, sb))
 

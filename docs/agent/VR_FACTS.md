@@ -17,70 +17,55 @@ on LAN, with no NoVR**. Line numbers below refer to upstream v0.6.2 unless a sym
 | `AMP_OnUseExtra` (`us` messages) | world.lua `AMP_OnUseExtra`; hook line ModFiles.cs | It lives in NoVR's `useextra.lua`, which only runs with NoVR. Still true for everything except quest items (below) |
 | ~~Quest-item copies~~ | world.lua `markHeld`, `runUses` | **Fixed (fork):** a VR grab of a quest item sends `us` once; the receiver puts its copy in front of the player (not if held, parented, or a journal replay) |
 | ~~`W.OnPickup` via `physgun_pickup`~~ | main.lua:1825, world.lua `W.OnPickup` | **Not NoVR-only after all:** AlyxLib relies on it firing in VR (with `entindex`) in the same frame as `item_pickup`. The held fix now uses it to name the exact entity. Unconfirmed: whether `W.OnPickup`'s own ownership claim then runs in VR too (check the debug log). |
-| Shot tracer (`W.LocalShot`) | main.lua:1314 `not IS_VR` | Skipped in VR |
+| ~~Shot tracer (`W.LocalShot`)~~ | main.lua `localShot` | **Fixed (fork):** traced from the gun's `muzzle` attachment; the gun nearest the hands if the hand reports the multitool |
 | `animCompleted`, `NOVR_DONE`, `NOVR_POSITION` | world.lua:871-1015 | Return early in VR, which is fine: the VR game fires `Position` itself |
-| Settings menu, HUD, chat overlay (Y), crosshair hint, `MenuKeys` | main.lua, launcher | NoVR-only UI; **a VR player has no in-headset UI for chat or commands** |
+| Settings menu, HUD, chat overlay (Y), crosshair hint, `MenuKeys` | main.lua, launcher | NoVR-only UI. **fork:** the launcher's buttons cover the commands (reached through SteamVR's desktop view); no in-headset menu yet |
 
-## Confirmed bugs (from reading the code; not reproduced in a debugger)
-Bugs 1-4 and 9 are **fixed in the Lua and pass the fake-engine tests, but haven't been confirmed in VR yet.**
-- 1-2: the `item` field being the class name is confirmed by AlyxLib. The fix names the item the way AlyxLib
-  does: a grab is `physgun_pickup`'s entity from the same frame, and a pocketed item is the one just let go
-  of. When those don't fire, it falls back to the nearest item of that class within 72 units of a hand (140 for
-  pockets). Check in a real session that the debug log shows these firing as expected.
-- 3: a remote `trigger_once` is held in `W.pendingTg` until the local player is inside its volume (16 units of
-  slack; 40 of its middle when it has no volume), then fired. A first version used 160 units of its middle,
-  which the map data showed still shut doors in the player's face: door-closing triggers sit 60-95 units past
-  the door. A remote close of any door class (`OnClose`/`OnFullyClosed`) is never replayed. Catch-up journal
-  replays are still applied immediately.
-- 3b: a wheel or crank finished by another player is settled where theirs ended before its completion outputs
-  (which often lock it) run: `settleAnim`. See bug 9.
-- 4: `hookTriggers()` runs at load and every 5 s.
-- 3 (review CRITICAL-1, map data): `trigger_multiple` and `trigger_look` are no longer shared. In the campaign
-  their outputs do things to `!activator`: reviver power-unit triggers (13) parent it to the socket, lift triggers
-  `SetAnchorParent` it to the lift, the zombie-clip triggers teleport `!player` with a fade, and a5_vault's
-  `corridor2_looktrigger` closes and locks `upsidedownroom_exitdoor`. Replayed with the local player as activator,
-  wherever they were, they did all that to the other player. A `trigger_once` set off by an object (`tg ref o`)
-  and catch-up replays fire with no activator. Ambush-only `trigger_once` (342, `trigger_rules.lua`) fire at once.
-  Unconfirmed in the engine: that `FireOutput` with a nil activator skips `!activator` targets rather than erroring.
-- 1-2 (review HIGH-1/2): held marks are swept (hand: away from the hands; pocket: far and moving), and pocketing
-  a shared item sends `pg` once. Unknown: where the game keeps an item in a wrist pocket (attached to the wrist,
-  or parked somewhere): the debug log's "isn't with us any more" lines will show whether pocket marks get cleared
-  wrongly.
+## Bugs found by reading the code, and their status
+**Fixed** = built and passing the fake-engine tests; **seen** = confirmed in a two-headset session. Upstream line
+numbers; grep the symbol.
 
-- 7: partly fixed. An item the VR events say we grabbed is tracked (`trackTaken`) and reported when it goes,
-  wherever it was. Items that never pass through a hand still use the old guess.
+1. **Items in a hand or wrist pocket got deleted** (the user's lost pockets). The `pg` handler killed the item
+   unless `held(e)`, always false in VR; the pocket then pointed at a deleted entity, and the host's saves spread
+   that to everyone. **Fixed; tracking seen** (a pocketed battery marked 2, taken out marked 1). The item is
+   named as AlyxLib does: a grab is `physgun_pickup`'s entity from the same frame, a pocketed item the one just
+   let go of, else the nearest of the class within 72 units of a hand (140 for pockets). Stale marks are swept
+   (review HIGH-1), and pocketing a shared item sends `pg` once (HIGH-2). Unknown: where the game keeps a pocketed
+   item (the "isn't with us any more" log lines show whether pocket marks get cleared wrongly).
+2. **Held or pocketed items could be moved or frozen** by `onPropMsg` and `onPropAudit`. **Fixed** with 1.
+3. **Remote trigger replay trapped players.** `onTrigger` fired a trigger's outputs with the local player as
+   activator wherever they were, then killed a `trigger_once`. **Fixed:**
+   - a remote `trigger_once` waits in `W.pendingTg` until the local player is inside its volume (16 units of
+     slack; 40 of its middle without a volume). A first version used 160 units, which still shut doors in the
+     player's face: door-closing triggers sit 60-95 units past the door.
+   - a remote close of any door class (`OnClose`/`OnFullyClosed`) is never replayed.
+   - `trigger_multiple` and `trigger_look` aren't shared (review CRITICAL-1): reviver power-unit triggers parent
+     `!activator` to the socket, lift triggers `SetAnchorParent` it, zombie-clip triggers teleport `!player`, and
+     a5_vault's `corridor2_looktrigger` locks `upsidedownroom_exitdoor`.
+   - a `trigger_once` set off by an object (`tg ref o`) and catch-up replays fire with no activator; the 342
+     ambush-only triggers (`trigger_rules.lua`) fire at once.
+   - Unconfirmed in the engine: that `FireOutput` with a nil activator skips `!activator` targets.
+4. **Triggers created after load were never hooked.** **Fixed:** `hookTriggers()` at load and every 5 s.
+5. **Health stations aren't synced.** **Seen working without it:** each world keeps its own station and
+   canister. The second session's floating canister was the quest copy moving it: canisters are never moved now.
+6. **Guest death, join and resync load the host's save**, so the guest takes on the host's player state:
+   health, ammo, resin, upgrades, pockets, backpack. **Open** (plan phase 5; revive, 11.1, removes most of it).
+7. **Pickups were detected by guessing from what disappeared nearby** (`scanItems`). **Partly fixed:** an item
+   the VR events say we grabbed is tracked (`trackTaken`) and reported when it goes; an unknown ref stamps what's
+   unstamped at its spot and looks again (`resolve`). Items that never pass through a hand still use the guess.
+8. **The host's game saves itself every time a guest joins, dies or resyncs** (a hitch). **Open.**
+9. **A crank finished by another player locked yours with its door shut** (the user's roller door). The crank
+   (`prop_animinteractable`, `hand_crank_wheel.vmdl`) drives the door through `Position`, returns to 0 when let go
+   (`returntocompletion`), and `OnCompletionA` disables it through a relay. **Fixed** (`settleAnim`: ours is set to
+   where theirs ended before the completion outputs run).
+
+Scripted moments of these kinds across the campaign: `docs/agent/SCRIPTED_MOMENTS.md`.
 
 **Debug log:** the launcher's **Debug log** checkbox launches with `-ampdebug -condebug`; **Save logs** collects
-the console log. In a running game, `amp_cfg debug 1` also turns it on. It prints `[AMPDBG]` lines: every world message sent (`out ...`) and
-received (`in <from> <kind> ... -> <class 'name' HELD|free at <dist>> | MISSING`), every VR item event with all
-its fields, held marks, and held-back triggers.
-
-1. **Items in a hand or wrist pocket get deleted.** The `pg` handler (world.lua:1849-1855) kills the item
-   unless `held(e)`, which is always false in VR. This is the likely cause of the user's wrist pockets
-   disappearing for good: the pocket points at a deleted entity, and that state is saved into the host's saves,
-   which spread to every player.
-2. **Held or pocketed items can be moved or frozen** by `onPropMsg` (world.lua:583-608) and `onPropAudit`
-   (world.lua:1701-1713). Only parented items are excluded (`propClass`, world.lua:391-394).
-3. **Remote trigger replay traps players.** `onTrigger` (world.lua:1017-1026) fires a trigger's outputs with the
-   local player as activator wherever they are, then kills a `trigger_once`. A door that closes behind the
-   player who set it off closes for the other player too, on the wrong side. Reported by the user.
-4. **Triggers created after load are never hooked.** `trigger_once` is only hooked in `hookAll`, and `hookSome`
-   only goes through `IO_HOOKS` classes.
-5. **Health stations aren't synced.** No station class is in `IO_HOOKS`. The user reports stations only work
-   for the host. The exact mechanism is unproven; the leading suspect is bug 6.
-6. **Guest death, join and resync load the host's save**, so the guest takes on the host's whole player state:
-   health, ammo, resin, upgrades, pockets, backpack (Session.cs:942-968, 1035-1042).
-7. **Pickups are detected by guessing from what disappeared nearby** (`scanItems`, world.lua:613-630). It misses
-   long glove pulls and pocketed items, and counts items that disappear for other reasons as picked up.
-   Duplicates look random as a result.
-8. **The host's game saves itself every time a guest joins, dies or resyncs**, which causes a hitch.
-9. **A crank finished by another player locks yours with its door shut** (reported by the user: a roller door).
-   The crank (`prop_animinteractable`, `hand_crank_wheel.vmdl`) drives the door through its `Position` output,
-   returns to 0 when let go (`returntocompletion`), and `OnCompletionA` disables it through a relay. The replayed
-   completion disabled the other player's copy after it had sprung back and lowered the door. Fixed (3b), not
-   confirmed in VR.
-
-Scripted moments of these kinds across the whole campaign (from the map data): `docs/agent/SCRIPTED_MOMENTS.md`.
+the console log. In a running game, `amp_cfg debug 1` also turns it on. It prints `[AMPDBG]` lines: every world
+message sent (`out ...`) and received (`in <from> <kind> ... -> <class 'name' HELD|free at <dist>> | MISSING`),
+every VR item event with all its fields, held marks, held-back triggers, quest copies, teleports, falls, station
+events and the gun in hand.
 
 ## HL:Alyx VR game events (from `hlvr/pak01_dir.vpk:resource/game.gameevents`)
 Listen with `ListenToGameEvent(name, fn, nil)`. The mod's own `listen()` wrapper is at main.lua:1789.
@@ -133,17 +118,18 @@ Console commands, with their help text:
   without side effects), and how a script reads the current ammo, resin and upgrades (no getter found in the
   scripting API so far).
 
-Upgrade models are separate from the gun's (`vr_alyxgun_attach_shroud`, `vr_alyxgun_hopper_addon`,
-`vr_alyxgun_stock_addon`, `shotgun_laser_upgrade`, `shotgun_grenade_attach_upgrade`, `ipistol_holosight`,
-`ipistol_laser_sight`...); the server has `upgrade_attach`/`upgrade_attachment` names. Whether they're child
-entities of the gun in the hand is unconfirmed: `W.LogGun` logs it. Game event `player_upgraded_weapon`:
-`weapon` (string), `num_upgrades` (short), a count, not which. Avatar guns (`GUNS.spawn`, main.lua) already
-support extra part models.
+**Upgrades on the gun in a VR hand are child entities** with models of their own (second session: a reflex
+sight is `reflex_sights` with `vr_alyxgun/vr_alyxgun_attach_shroud.vmdl`; the gun also carries `prop_handpose`,
+the clip, the slide, a bullet and `vr_alyxgun_upgrade_decor`). The game files have the pistol's (`attach_shroud`,
+`attach_base`, `attach_zap`, `hopper_addon`, `hopper_pips`, `stock_addon`, `upgrade_decor`) and the shotgun's
+(`shotgun_grenade_attach_upgrade`, `shotgun_hopper`, `shotgun_hopper_slide_part`, `hopper_shellrack`,
+`shotgun_laser_upgrade`), each with an `_lhand` variant. Game event `player_upgraded_weapon`: `weapon` (class),
+`num_upgrades` (a count, not which). **fork:** `gu` sends these to the avatar (ARCHITECTURE.md).
 
 A VR hand's `GetHandAttachment()` is the gun or tool in it. The pistol, shotgun and SMG models
 (`vr_alyxgun`, `vr_shotgun`, `vr_ipistol`) all have a `muzzle` attachment.
 
-## Learned from the first two-headset session (2026-12-14)
+## Learned from the two-headset sessions (2026-12-14)
 
 - Opening SteamVR's dashboard pauses the game for that player. Console commands still run while paused, but a
   teleport done then didn't take (every spot beside the target traced as blocked; the player stayed put). Do
@@ -160,6 +146,13 @@ A VR hand's `GetHandAttachment()` is the gun or tool in it. The pistol, shotgun 
   back on the falling path next frame. `A.MovePlayer` checks and falls back to `point_teleport`, unconfirmed.
 - Things a level makes after loading are stamped only when someone comes near: `resolve` stamps what's at a ref's
   spot before giving up.
+- `npc_bullseye`'s `spawnflags` given as a Lua number is rejected ("No conversion from float64 to uint", "Bad key
+  ... spawnflags"): pass integer keyvalues as strings if they must apply.
+- The gun's `prop_handpose` fires `OnHandPosed` whenever it's held: anything parented to a player's gun or hands
+  is skipped by the output hooks (`W.onPlayersGear`).
+- A guest's launcher used to drop a save the host pushed after reloading (died): it now takes it unasked.
+- The rest of a session's game warnings (missing old weapon models and scripts, fog lights, captions) are the
+  game's own, not the mod's.
 
 ## Verified against outside sources (December 2026)
 

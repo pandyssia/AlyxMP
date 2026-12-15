@@ -56,7 +56,7 @@ the launcher's C# validation, or timing on a real network.
 ### Faithful vs stubbed
 Faithful: Vector/QAngle math (Source axis conventions), entity iteration order/`Next` after `Kill`, attributes,
 think scheduling, parenting, ref/stamp logic (it is the mod's own code), `amp_w`/`amp_s` batching limits (24 entries,
-900 chars), the console tokenizer, listener registration.
+480 chars and 60 words, as the launcher now sends them), the console tokenizer, listener registration.
 Shallow or stubbed: physics (nothing moves unless a test calls `set_origin`/`set_velocity`; `GetPhysVelocity`
 returns `_vel`; `DisableMotion` just sets `_frozen`); `TraceLine/TraceHull` (never hit, unless `F.floor = z`);
 NPC AI, animation (`GetCycle`, graph params stored, `ScriptLookupAttachment` returns 1), particles, sounds, debug

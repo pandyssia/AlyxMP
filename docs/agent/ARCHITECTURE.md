@@ -27,8 +27,10 @@ Lua A.Emit(...) -> print "[AMP]<verb> ..."            main.lua:95
 - The game ignores CMND packets unless they carry the version from its AINF packet (VConClient.cs:87-90).
 - On connecting, VConsole replays its backlog. The client skips it until "End VConsole Buffered Messages", or
   for the first 5 s.
-- World messages are batched: `QueueWorld`, flushed by a 15 ms timer or at 24 entries, one `amp_w` command
-  of at most 900 characters (Session.cs:1166-1189).
+- World messages are batched: `QueueWorld`, flushed by a 15 ms timer or at 24 entries, into `amp_w` commands.
+  **fork:** each at most 480 characters and 60 words (`Session.MaxConsoleChars/MaxConsoleWords`): the console
+  drops a command over ~512 ("Command too long... ignoring!") and cuts one past 64 words. Upstream's 900 lost
+  hundreds of batches a session.
 
 ## Files
 | File | Role |
@@ -127,14 +129,17 @@ as attributes: `amp_h` (a hash of class|model) and `amp_x/y/z` (where the entity
   spawner).
 - `resolve(ref, tol)` takes the closest match within `REF_TOLERANCE` 64 (`NPC_TOLERANCE` 200,
   `SPAWN_TOLERANCE` 4). A guest that loaded the host's save inherits the host's stamps, which is why matching
-  works after a sync.
+  works after a sync. **fork:** on a miss it stamps the unstamped entities within 64 of the ref's position (at
+  most once a second per ref) and looks again (`W.resolveHash`): things a level makes after loading are only
+  stamped once someone comes near.
 
 **Message kinds** (header comment at world.lua:13-33):
 `p`/`pr` prop moving or at rest · `pg` item gone (picked up) · `bk` broke · `kd` enemy died · `tg ref p|o` trigger
 fired (**fork:** `p` the player walked in, `o` something they carried or threw set it off) ·
 `io ref Output` an interaction output · `us` used (NoVR useextra only) · `ai ref value pos` wheel or lever
 progress · `nh`/`np`/`ne` host enemy health/position/target · `nd` guest damage to an enemy · `sh` shot tracer ·
-`na` host audit of living enemies · `pa` host resting position of moved props · `J <msg>` journal catch-up.
+`na` host audit of living enemies · `pa` host resting position of moved props · `J <msg>` journal catch-up ·
+**fork:** `gu` the upgrades on the gun in a VR hand (below).
 
 **Ownership.** Whoever's game moves a prop simulates it and streams it at 15 Hz (30 in LAN mode; markers
 30 Hz); the others call `DisableMotion()` and follow it, shown 120 ms behind (90 in LAN mode). **fork:** never
@@ -187,7 +192,25 @@ the matching input (`Press`/`Open`/`Close`/`Break`) or `FireOutput`.
 frame, a due one waits for the next frame.
 
 **fork: VR shot tracers.** `localShot` (main.lua) traces from the gun's `muzzle` attachment along its forward
-(the gun is `hand:GetHandAttachment()`; all three gun models have `muzzle`) and sends `sh`, as NoVR always did.
+(the gun is `hand:GetHandAttachment()`, or the gun nearest either hand when the hand reports the multitool; all
+three gun models have `muzzle`) and sends `sh`, as NoVR always did.
+
+**fork: weapon upgrades on avatars (`gu`).** `gu <weapon 1|2> -|(<part> <slot> x y z pitch yaw roll)...`: main.lua
+`A.GunUpgrades` walks the children of the gun in a VR hand, keeps those whose model is in `A.UPGRADE_MODELS`
+(index `part`; `_lhand` variants folded in), and sends their local transform, parented to the gun (slot 0) or to
+an earlier part (slot k). Sent on change, checked once a second, repeated every 15 s. `A.OnGunUpgrades` spawns the
+same models on the avatar's gun (`GUNS.applyUpgrades`, rebuilt when the avatar's gun changes); precached in
+precache.lua. `Clean.GuestWorld` "gu": weapon 1-2, at most 6 parts, part 1-12, slot 0-6, offsets within 64 units.
+Not journalled. Only fixed model paths are ever spawned. The avatar's SMG is a different model, so not covered.
+
+**fork: players' own gear.** Output hooks skip anything parented (up to 4 levels) to a weapon, the multitool, the
+player, a hand or the HMD (`W.onPlayersGear`): the gun's `prop_handpose` fires `OnHandPosed` every time it's held.
+
+**fork: moving the player.** `A.MovePlayer` (main.lua) moves the player and the HMD anchor, checks 0.2 s later,
+and falls back to a `point_teleport` (up to 3 tries): a falling player's `SetOrigin` didn't hold. Teleports wait
+for a think, which runs only while the game isn't paused (SteamVR's dashboard pauses it). `A.FallGuard` (4 Hz)
+remembers the last spot the player stood and puts them back there, with a notice, once they're `A.FALL_DROP` 600
+units below it and still dropping.
 
 **Lua 5.1 limit:** world.lua's main chunk is at the 200-locals limit. New helpers go in tables (`HK`, `W`),
 not new top-level locals ("main function has more than 200 local variables" at load).
@@ -198,7 +221,9 @@ not new top-level locals ("main function has more than 200 local variables" at l
 - personal (`item_hlvr_weapon*`, multitool, flashlight): never removed from other players
 - quest (battery, health station vial, reviver heart, keycard, vodka bottle model): copied to everyone through `us`.
   Upstream sends `us` only from NoVR's useextra hook. **fork:** a VR grab sends it once per item (`markHeld`), and
-  the receiver puts its copy in front of the player unless it's held, parented, or it's a journal replay
+  the receiver puts its copy in front of the player (woken with `W.settle`) unless it's held, parented, a journal
+  replay, one the player has had in hand (`amp_had`, set by `markHeld`), or a health station canister
+  (`item_hlvr_health_station_vial`: each world keeps its own for its own station)
 - pickups are detected by `scanItems`: an item that was within 220 units and disappears, reported only if it was
   last seen within 160 units, checked at 4 Hz. **fork:** an item the VR events say we grabbed is tracked with
   `mine` (`trackTaken`) and reported when it goes, wherever it was
@@ -219,10 +244,10 @@ class (`HELD_FIND` 72, `POCKET_FIND` 140).
 
 **fork: debug log.** `-ampdebug` (or `amp_cfg debug 1`) prints `[AMPDBG]` lines: every world message out and in
 (with what it resolved to; streamed kinds `p pr np ai nh` at most once per object every `W.LOG_EVERY` 2 s, review
-MEDIUM-6), every VR item event's fields, held marks, held-back triggers, quest copies. Also
-logged only (nothing synced): health stations (`item_healthcharger` outputs with the vials next to it, and the
-`player_using_healthstation`/`health_station_open` events), and the gun in hand with its child entities on
-`weapon_switch` and `player_upgraded_weapon` (`W.LogGun`).
+MEDIUM-6), every VR item event's fields, held marks, held-back triggers, quest copies, teleports (`tp:`) and falls
+(`fell:`). Also logged only: health stations (`item_healthcharger` outputs with the vials next to it, and the
+`player_using_healthstation`/`health_station_open` events; stations aren't synced, each world uses its own), and
+the gun in hand with its child entities on `weapon_switch` and `player_upgraded_weapon` (`W.LogGun`).
 
 ## Session behaviors (Session.cs)
 - **Join:** the guest connects, the host sends a Challenge, the guest answers with Hello and its proof, and the
@@ -232,7 +257,8 @@ logged only (nothing synced): health stations (`item_healthcharger` outputs with
   `amp_near` next to the host.
 - **Guest death:** a SyncRequest("died") 2.5 s later, so the guest **loads the host's save and takes on the host's
   player state** (Session.cs:1035-1042).
-- **Host loads a save:** every guest is resynced (`OnLocalSaveLoaded`).
+- **Host loads a save:** every guest is resynced (`OnLocalSaveLoaded` pushes the host's save). **fork:** a guest
+  takes a pushed `SyncData` even if it didn't ask (it used to drop it), except during a level change or hold.
 - **Level change:** players must stand in the same zone. The host sends ZoneGo, and each game fires
   `Enable` + `ChangeLevel` on the trigger with the player as activator. On arrival a game pauses itself
   (`setpause` in VR, `host_timescale 0` in NoVR) until the host sends Release (or `HoldTimeout` 75 s passes),
@@ -264,11 +290,3 @@ Session timers: tick 1 s, world flush 15 ms.
 
 ## Not in the public repo
 `tools/` (zones extractor, avatar and animation sources, glow HUD builder) was removed in commit c5e1aee.
-
-## fork: weapon upgrades on avatars (`gu`)
-`gu <weapon 1|2> -|(<part> <slot> x y z pitch yaw roll)...`: main.lua `A.GunUpgrades` walks the children of the gun
-in a VR hand, keeps those whose model is in `A.UPGRADE_MODELS` (index `part`, `_lhand` variants folded in), and
-sends their local transform, parented to the gun (slot 0) or to an earlier part (slot k). Sent on change, checked
-once a second, repeated every 15 s. `A.OnGunUpgrades` spawns the same models on the avatar's gun
-(`GUNS.applyUpgrades`, rebuilt when the avatar's gun changes). Wire.cs `GuestWorld` "gu": weapon 1-2, at most 6
-parts, part 1-12, slot 0-6, offsets within 64 units. Not journalled. Only fixed model paths are ever spawned.

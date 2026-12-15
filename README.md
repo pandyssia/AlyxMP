@@ -10,9 +10,11 @@ This is a fork of [Alyx Multiplayer](https://github.com/Requiem-Software/AlyxMP)
 for two or more players who all wear a headset and play on the same LAN. The original also supports playing
 without a headset through HLA NoVR; this fork drops that option and fixes what goes wrong in VR.
 
-> **Status: in development.** The fixes below pass automated tests that run the mod's scripts against a fake
-> game, but most of them haven't been played in VR yet. See [docs/PLAYTEST.md](docs/PLAYTEST.md) to help
-> test, and [docs/VR_IMPROVEMENT_PLAN.md](docs/VR_IMPROVEMENT_PLAN.md) for what's done and what's next.
+> **Status: in development.** Two two-headset LAN sessions so far. The LAN game list, LAN mode, the teleport
+> buttons, wrist pocket tracking and health stations are confirmed working; the newer fixes pass automated
+> tests that run the mod's scripts against a fake game but haven't been played yet. See
+> [docs/PLAYTEST.md](docs/PLAYTEST.md) to help test, and [docs/VR_IMPROVEMENT_PLAN.md](docs/VR_IMPROVEMENT_PLAN.md)
+> for what's done and what's next.
 
 ## What's different from the original
 
@@ -31,10 +33,16 @@ without a headset through HLA NoVR; this fork drops that option and fixes what g
 - **Ambushes happen in both games together**, and **Go to them** lets the story carry on: the scripted moments you
   skipped by teleporting play out.
 - **Pickups sync more reliably.** Items pulled with the gravity gloves, grenades you throw and items you put in a
-  wrist pocket are now removed for everyone, which cuts down on duplicates.
-- **Quest items in VR.** When one player picks up a battery, keycard or health station vial, everyone else gets
-  their own copy in front of them.
-- Story triggers the level creates later on now sync too.
+  wrist pocket are now removed for everyone, which cuts down on duplicates. Resin and ammo stay shared: whoever
+  picks one up gets it.
+- **Quest items in VR.** When one player picks up a battery or keycard, everyone else gets their own copy in front
+  of them. Health stations work for each player with their own bug canister.
+- **Push buttons** pressed by one player open things for everyone; story triggers the level creates later on sync
+  too.
+- **Getting back on track:** a player who falls out of the level is put back where they stood, and when the host
+  reloads a save (after dying, say), the guests load it straight away.
+- **You can see each other's shots and gun upgrades:** tracers from a VR player's gun, and the sights, hoppers and
+  stocks on their pistol or shotgun.
 
 **For LAN play**
 - **Games on your network:** hosts show up in the launcher automatically. Double-click to join, no address to
@@ -48,7 +56,7 @@ without a headset through HLA NoVR; this fork drops that option and fixes what g
 **Other**
 - Setup no longer installs HLA NoVR, and the launcher always starts the game in VR.
 - A **Debug log** checkbox records everything the mod syncs, and **Save logs** gathers the logs into one folder
-  to send.
+  to send (leaving out the console spam some headsets cause).
 - The launcher's update check looks at this fork's releases, so an update to the original never replaces these
   fixes.
 
@@ -124,8 +132,11 @@ installer lands in `dist/AlyxMP-Setup.exe`.
 
 - [CLAUDE.md](CLAUDE.md): start here (setup, working rules, how to test).
 - [docs/agent/ARCHITECTURE.md](docs/agent/ARCHITECTURE.md): how the mod, launcher and protocol fit together.
-- [docs/agent/VR_FACTS.md](docs/agent/VR_FACTS.md): what's different in VR, the game's VR events, verified API.
-- [docs/VR_IMPROVEMENT_PLAN.md](docs/VR_IMPROVEMENT_PLAN.md): findings, plan and fix status.
+- [docs/agent/VR_FACTS.md](docs/agent/VR_FACTS.md): what's different in VR, the game's VR events, what the play
+  sessions showed.
+- [docs/agent/GAME_REFERENCE.md](docs/agent/GAME_REFERENCE.md): the game's scripting API, events and console
+  commands, with sources.
+- [docs/VR_IMPROVEMENT_PLAN.md](docs/VR_IMPROVEMENT_PLAN.md): where each reported problem stands, findings, plan.
 - [docs/agent/SCRIPTED_MOMENTS.md](docs/agent/SCRIPTED_MOMENTS.md): every scripted spot in the campaign that can
   shut out a second player, from the map data.
 - [devtools/luatest](devtools/luatest/README.md): runs the real mod scripts in two fake connected games, no
