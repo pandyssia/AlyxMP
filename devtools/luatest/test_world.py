@@ -1072,3 +1072,46 @@ def test_a_health_station_canister_is_never_moved_when_they_take_theirs():
     o = hc.GetOrigin(hc)
     assert (o.x, o.y) == (500, 60)                 # the host's stays where the level put it
     assert s.errors() == {}
+
+
+def test_weapon_upgrades_on_their_gun_reach_our_avatar_of_them():
+    s = world_session()
+    g = s.guest
+    gun = g.spawn("hlvr_weapon_energygun", origin=(0, 0, 0), model="models/weapons/vr_alyxgun/vr_alyxgun.vmdl")
+    sight = g.spawn("reflex_sights", origin=(1, 2, 3), model="models/weapons/vr_alyxgun/vr_alyxgun_attach_shroud.vmdl")
+    junk = g.spawn("prop_handpose", origin=(0, 0, 0))
+    g.parent(sight, gun)
+    g.parent(junk, gun)
+    g.hand(1)["_attached"] = gun
+    s.run(3.0)
+    gu = [m for m in s.messages if m.verb == "w" and m.payload.startswith("gu ")]
+    assert gu, "no upgrade message went out"
+    n = s.host.lua.eval("""(function()
+        local pp = AMP.puppets[2]; local u = pp and pp.gunUp and pp.gunUp[1]
+        return u and #u or -1 end)()""")
+    assert n == 1
+    assert s.host.lua.eval("AMP.puppets[2].gunUp[1][1].model") == "models/weapons/vr_alyxgun/vr_alyxgun_attach_shroud.vmdl"
+    assert s.errors() == {}
+
+
+def test_a_hand_pose_helper_on_our_gun_is_never_sent():
+    sc = (Scenario()
+          .add("hlvr_weapon_energygun", key="gun", origin=(20, 0, 40), model="models/weapons/vr_alyxgun/vr_alyxgun.vmdl")
+          .add("prop_handpose", key="hp", name="Conform Helper", origin=(20, 0, 40)))
+    s = Session(sc)
+    s.run(0.5)
+    g = s.guest
+    g.parent(g.e("hp"), g.e("gun"))
+    g.fire_output(g.e("hp"), "OnHandPosed")
+    s.run(1.0)
+    assert not [m for m in s.messages if m.verb == "w" and m.payload.startswith("io ")]
+    assert s.errors() == {}
+
+
+def test_a_hand_pose_helper_out_in_the_world_is_still_sent():
+    sc = Scenario().add("prop_handpose", key="hp", name="Conform Helper", origin=(20, 0, 40))
+    s = Session(sc)
+    s.run(0.5)
+    s.guest.fire_output(s.guest.e("hp"), "OnHandPosed")
+    s.run(1.0)
+    assert [m for m in s.messages if m.verb == "w" and m.payload.startswith("io ")]

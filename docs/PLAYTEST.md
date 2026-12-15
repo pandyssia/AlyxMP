@@ -78,6 +78,7 @@ Write down roughly when it happened (the chapter, or "just after the elevator"),
 - [ ] If the host dies: does the guest's launcher say "The host loaded a save" and load it straight away?
 - [ ] Resin either of you picks up: gone for the other too?
 - [ ] If someone falls out of the level: are they put back where they stood?
+- [ ] Upgrade a pistol or shotgun: does the other player see the upgrade on your gun? Does it sit in the right place?
 
 **Gun upgrades** (just do this once, for the log)
 - [ ] With **Debug log** on, switch weapons a few times, and note when someone upgrades a gun.

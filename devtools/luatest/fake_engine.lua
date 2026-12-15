@@ -171,6 +171,7 @@ function E:SetAngles(x, y, z)
     self._angles = QAngle(x, y, z)
 end
 E.SetLocalAngles = E.SetAngles
+E.GetLocalAngles = E.GetAngles
 E.SetAbsAngles = E.SetAngles
 function E:GetForwardVector() local f = axes(self._angles) return f end
 function E:GetRightVector() local _, r = axes(self._angles) return r end

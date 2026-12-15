@@ -521,6 +521,10 @@ Facts the session settled:
 | Guest walked past a held-shut loading zone and fell out of the level; **Go to them** put them back but they kept falling | Six teleports each reported done, then the guest was back on the falling path | **Fixed (untested):** a player more than 600 units below their last ground and still dropping fast is put back where they stood. Every teleport is checked 0.2 s later; if it didn't hold, the engine's `point_teleport` is used, up to 3 tries |
 | Glowing blue eyes on one avatar | Nothing in the logs (the flashlight was never on) | Needs where/when |
 | Saved logs are huge | HP Reverb controllers: "[VR] Unknown controller type name" several times a frame | **Save logs** leaves those lines out |
+| (found in the logs) Each gun's hand-pose helper sends a use to the other game every time it's held | 35 `io` messages for `prop_handpose 'Conform Helper'` (a child of the gun in hand) that could never match | **Fixed (untested):** nothing on a player's own gun or hands is sent |
+| (found in the logs) "Bad key for entity amp_target_2 ... spawnflags" on every level | The avatar's enemy target was given its flag as a number, which the engine never took | Key removed (same behavior as before, no warning) |
+| Guest installed a reflex sight on the pistol; the host's avatar of them showed a plain gun | `player_upgraded_weapon` fired; the sight is a child entity `reflex_sights` with `vr_alyxgun_attach_shroud.vmdl` | **Built (untested):** each player sends which upgrade models are on the gun in their hand and where (`gu`); avatars show them on the pistol and shotgun |
+| (found in the logs) Other misses | Moving objects and enemies that exist in only one world (crate contents, enemies from spawners): `p`/`pr`/`np` misses | Expected with separate worlds; not changed |
 
 
 

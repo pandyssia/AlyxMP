@@ -281,6 +281,14 @@ namespace AlyxMP
                     if (a.Length != 9 || !Nums(a, 1, 8, out v) || v[0] < 0 || v[0] > 3) return null;
                     where = new[] { v[1], v[2], v[3] };
                     return s;
+                case "gu":      // gu <weapon> -|(<part> <slot> x y z pitch yaw roll)...: the upgrades on their gun
+                    if (a.Length < 3 || (a[1] != "1" && a[1] != "2")) return null;
+                    if (a.Length == 3) return a[2] == "-" ? s : null;
+                    if ((a.Length - 2) % 8 != 0 || (a.Length - 2) / 8 > 6) return null;
+                    for (int i = 2; i < a.Length; i += 8)
+                        if (!Nums(a, i, 8, out v) || v[0] < 1 || v[0] > 12 || v[1] < 0 || v[1] > 6
+                            || Math.Abs(v[2]) > 64 || Math.Abs(v[3]) > 64 || Math.Abs(v[4]) > 64) return null;
+                    return s;
             }
             return null;
         }

@@ -931,6 +931,7 @@ local function onLocalOutput(output, self, args)
     -- Their outputs attach "!activator" to lifts and sockets, teleport them, or close doors, so firing ours
     -- because someone else is there would do it to us wherever we are. (Hooked in saves already, so filtered here.)
     if TRIGGERS[self:GetClassname()] then return end
+    if W.onPlayersGear(self) then return end
     if not localCause(self, args, p) then return end
     W.ioQuiet[id] = now + (self:GetClassname() == "trigger_multiple" and TRIGGER_REPEAT or 0.25)
     send("io", ref, output)
@@ -2192,6 +2193,10 @@ function W.Receive(from, kind, a)
         if nz then onShot(from, weapon, Vector(x, y, z), hit == 1, Vector(nx, ny, nz)) end
         return
     end
+    if kind == "gu" then
+        if A.OnGunUpgrades then A.OnGunUpgrades(from, a) end
+        return
+    end
     local ref = a[1]
     if not ref then return end
     if debugging() and kind ~= "na" and W.logStream("in", kind, ref) then
@@ -2286,6 +2291,25 @@ function W.OnKilled(idx)
 end
 
 --- the local player fired: tell the others where the bullet went
+-- Part of a player's own gun or hands (the hand-pose helper on every gun fires OnHandPosed in your hand): each
+-- player's gear is their own, never the other's entity. Second session: 35 of these went out and missed.
+function W.onPlayersGear(e)
+    local q = e:GetMoveParent()
+    for _ = 1, 4 do
+        if not q then return false end
+        local c = q:GetClassname()
+        if c:find("^hlvr_weapon_") or c == "hlvr_multitool" or c == "player" or c:find("hand") or c:find("hmd") then return true end
+        q = q:GetMoveParent()
+    end
+    return false
+end
+
+-- the upgrades on the gun in our hand (main.lua A.GunUpgrades): "gu <weapon> <part slot x y z pitch yaw roll>..."
+function W.SendGunUpgrades(weapon, parts)
+    if not active() then return end
+    send("gu", weapon, parts)
+end
+
 function W.LocalShot(weapon, pos, hit, normal)
     if not active() then return end
     send("sh", weapon, f1(pos.x), f1(pos.y), f1(pos.z), hit and 1 or 0,

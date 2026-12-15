@@ -264,3 +264,11 @@ Session timers: tick 1 s, world flush 15 ms.
 
 ## Not in the public repo
 `tools/` (zones extractor, avatar and animation sources, glow HUD builder) was removed in commit c5e1aee.
+
+## fork: weapon upgrades on avatars (`gu`)
+`gu <weapon 1|2> -|(<part> <slot> x y z pitch yaw roll)...`: main.lua `A.GunUpgrades` walks the children of the gun
+in a VR hand, keeps those whose model is in `A.UPGRADE_MODELS` (index `part`, `_lhand` variants folded in), and
+sends their local transform, parented to the gun (slot 0) or to an earlier part (slot k). Sent on change, checked
+once a second, repeated every 15 s. `A.OnGunUpgrades` spawns the same models on the avatar's gun
+(`GUNS.applyUpgrades`, rebuilt when the avatar's gun changes). Wire.cs `GuestWorld` "gu": weapon 1-2, at most 6
+parts, part 1-12, slot 0-6, offsets within 64 units. Not journalled. Only fixed model paths are ever spawned.

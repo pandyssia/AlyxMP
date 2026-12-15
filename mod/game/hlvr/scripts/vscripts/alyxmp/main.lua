@@ -593,10 +593,128 @@ function GUNS.hold(pp, code)
     if ent and (not IsValidEntity(ent) or pp.weaponCode ~= code) then
         killEnt(ent)
         for _, part in ipairs(pp.weaponParts or {}) do killEnt(part) end
+        GUNS.clearUpgrades(pp)
         pp.weaponEnt, pp.weaponCode, pp.weaponParts = nil, nil, nil
     end
     if code ~= 0 and not pp.weaponEnt then
         pp.weaponEnt, pp.weaponCode = GUNS.spawn(pp, code), code
+        GUNS.applyUpgrades(pp)
+    end
+end
+
+-- Weapon upgrades. In VR each upgrade is a child entity of the gun with a model of its own (a reflex sight is
+-- `reflex_sights` with vr_alyxgun_attach_shroud.vmdl; second session's log). The player whose gun it is sends
+-- which of these parts are on it and where they sit on the gun (or on another part); the others put the same
+-- models on the avatar's gun. Only these models are ever spawned (the message carries numbers, not paths).
+-- The pistol and the shotgun: the avatar's SMG is the Combine world model, a different frame.
+A.UPGRADE_MODELS = {
+    [1] = { "vr_alyxgun/vr_alyxgun_attach_shroud", "vr_alyxgun/vr_alyxgun_attach_base", "vr_alyxgun/vr_alyxgun_attach_zap",
+            "vr_alyxgun/vr_alyxgun_hopper_addon", "vr_alyxgun/vr_alyxgun_hopper_pips", "vr_alyxgun/vr_alyxgun_stock_addon",
+            "vr_alyxgun/vr_alyxgun_upgrade_decor" },
+    [2] = { "vr_shotgun/shotgun_grenade_attach_upgrade", "vr_shotgun/shotgun_hopper", "vr_shotgun/shotgun_hopper_slide_part",
+            "vr_shotgun/hopper_shellrack", "vr_shotgun/shotgun_laser_upgrade" },
+}
+A.UPGRADE_MAX = 6
+
+function A.UpgradeIndex(weapon, model)
+    local list = A.UPGRADE_MODELS[weapon]
+    if not list or not model then return nil end
+    model = model:gsub("_lhand%.vmdl$", ".vmdl")
+    for i, m in ipairs(list) do
+        if model == "models/weapons/" .. m .. ".vmdl" then return i end
+    end
+end
+
+-- what we have on the gun in our hand: weapon code and "idx slot x y z p y r ..." (slot 0: the gun, k: the k-th part)
+function A.GunUpgrades(p)
+    local hmd = p.GetHMDAvatar and p:GetHMDAvatar()
+    if not hmd then return nil end
+    for i = 0, 1 do
+        local ok, gun = pcall(function() local h = hmd:GetVRHand(i); return h and h:GetHandAttachment() end)
+        local w = ok and gun and IsValidEntity(gun) and A.WeaponFromName and A.WeaponFromName(gun:GetClassname()) or 0
+        if w == 1 or w == 2 then
+            local out, n = {}, 0
+            local function walk(parent, slot)
+                for _, c in ipairs(parent:GetChildren() or {}) do
+                    local idx = n < A.UPGRADE_MAX and IsValidEntity(c) and A.UpgradeIndex(w, c:GetModelName())
+                    if idx then
+                        n = n + 1
+                        local o, a = c:GetLocalOrigin(), c:GetLocalAngles()
+                        table.insert(out, string.format("%d %d %.1f %.1f %.1f %.1f %.1f %.1f", idx, slot, o.x, o.y, o.z, a.x, a.y, a.z))
+                        walk(c, n)
+                    end
+                end
+            end
+            walk(gun, 0)
+            return w, table.concat(out, " ")
+        end
+    end
+    return nil
+end
+
+function A.SendGunUpgrades(now, p)
+    if not IS_VR or not mpActive() or not A.World or now < (A.nextGunCheck or 0) then return end
+    A.nextGunCheck = now + 1
+    local w, parts = A.GunUpgrades(p)
+    if not w then return end
+    local key = w .. " " .. parts
+    if key == A.lastGu and now - (A.lastGuAt or -100) < 15 then return end
+    A.lastGu, A.lastGuAt = key, now
+    if parts == "" then parts = "-" end
+    A.World.SendGunUpgrades(w, parts)
+end
+
+function A.OnGunUpgrades(from, a)
+    local pp = A.puppets[tonumber(from)]
+    local w = tonumber(a[1])
+    if not pp or not A.UPGRADE_MODELS[w] then return end
+    local items = {}
+    if a[2] ~= "-" then
+        local i = 2
+        while a[i + 7] and #items < A.UPGRADE_MAX do
+            local v = {}
+            for k = 0, 7 do v[k + 1] = tonumber(a[i + k]) end
+            local model = A.UPGRADE_MODELS[w][v[1] or 0]
+            if not model or not v[8] or v[2] < 0 or v[2] > #items then break end
+            table.insert(items, { model = "models/weapons/" .. model .. ".vmdl", slot = v[2],
+                o = Vector(v[3], v[4], v[5]), a = { v[6], v[7], v[8] } })
+            i = i + 8
+        end
+    end
+    pp.gunUp = pp.gunUp or {}
+    local old = pp.gunUp[w]
+    pp.gunUp[w] = items
+    local same = old and #old == #items
+    if same then
+        for k, it in ipairs(items) do
+            local o = old[k]
+            if o.model ~= it.model or o.slot ~= it.slot or (o.o - it.o):Length() > 0.5 then same = false break end
+        end
+    end
+    if not same and pp.weaponCode == w then GUNS.applyUpgrades(pp) end
+end
+
+function GUNS.clearUpgrades(pp)
+    for _, e in ipairs(pp.upgradeEnts or {}) do killEnt(e) end
+    pp.upgradeEnts = nil
+end
+
+function GUNS.applyUpgrades(pp)
+    GUNS.clearUpgrades(pp)
+    local items = pp.gunUp and pp.weaponCode and pp.gunUp[pp.weaponCode]
+    if not items or not pp.weaponEnt or not IsValidEntity(pp.weaponEnt) then return end
+    pp.upgradeEnts = {}
+    for _, it in ipairs(items) do
+        local parent = it.slot == 0 and pp.weaponEnt or pp.upgradeEnts[it.slot]
+        local e = parent and IsValidEntity(parent) and SpawnEntityFromTableSynchronous("prop_dynamic_override", {
+            targetname = PROP_NAME, model = it.model, origin = vecStr(parent:GetOrigin()), solid = 0,
+        })
+        if e then
+            e:SetParent(parent, "")
+            e:SetLocalOrigin(it.o)
+            e:SetLocalAngles(it.a[1], it.a[2], it.a[3])
+        end
+        table.insert(pp.upgradeEnts, e or false)
     end
 end
 
@@ -810,7 +928,8 @@ local function updateTarget(pp, pos, eyeh, p)
         -- it has to be damageable, or no enemy counts it as one (so it gets a lot of health instead)
         pp.target = SpawnEntityFromTableSynchronous("npc_bullseye", {
             targetname = TARGET_NAME .. "_" .. pp.id, origin = vecStr(at), health = 999999, minangle = "360",
-            spawnflags = 65536,
+            -- (no spawnflags: given as a number the engine never took it - "Bad key ... spawnflags" in every log -
+            -- so its "not solid" flag was never on, and enemies and damage work as they always have without it)
         })
         -- the host learns who each enemy is after from what it hits (world.lua)
         if pp.target then pp.target:RedirectOutput("OnDamaged", "AMP_AvatarHit", pp.target) end
@@ -1294,6 +1413,7 @@ local function weaponFromName(s)
     if s:find("energygun") or s:find("pistol") or s:find("alyxgun") then return 1 end
     return 0
 end
+A.WeaponFromName = weaponFromName   -- (for code above this point: A.GunUpgrades)
 
 local function findViewModel(now)
     if now >= A.nextVmScan or (A.vm and not IsValidEntity(A.vm)) then
@@ -2263,6 +2383,7 @@ local function tick()
         sendLocalState(now, p)
         updateZones(now, p)
         A.FallGuard(now, p)
+        A.SendGunUpgrades(now, p)
     end
     if A.unloading then return 0 end
     if not A.transitioning then
