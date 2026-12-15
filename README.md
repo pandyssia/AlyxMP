@@ -32,9 +32,9 @@ without a headset through HLA NoVR; this fork drops that option and fixes what g
   wall, wherever they were.
 - **Ambushes happen in both games together**, and **Go to them** lets the story carry on: the scripted moments you
   skipped by teleporting play out.
-- **Pickups sync more reliably.** Items pulled with the gravity gloves, grenades you throw and items you put in a
-  wrist pocket are now removed for everyone, which cuts down on duplicates. Resin and ammo stay shared: whoever
-  picks one up gets it.
+- **Everyone collects their own supplies.** Ammo, resin, health pens and grenades are separate for each player: what
+  your partner picks up stays in your world for you to take too. Supply crates break for both of you.
+- **You see each other's grenades.** They fly and explode in your world too, without hurting you.
 - **Quest items in VR.** When one player picks up a battery or keycard, everyone else gets their own copy in front
   of them. Health stations work for each player with their own bug canister.
 - **Push buttons** pressed by one player open things for everyone; story triggers the level creates later on sync

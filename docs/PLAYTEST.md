@@ -21,11 +21,12 @@ Write down roughly where it happened (the chapter, or "just after the elevator")
 switching on, **Go to them**, batteries, hacking puzzle unlocks, health stations (each player uses their own).
 
 **Pickups and pockets**
-- [ ] Put a health pen or grenade in a wrist pocket: the other player's copy should disappear, and yours stay.
+- [ ] Ammo, resin, health pens and grenades are now separate for each player. When one of you takes some, is it
+  still there for the other, in the same place, and can they pick it up?
+- [ ] Smash a supply crate: does it break for the other player too, and drop supplies for them?
+- [ ] With a health pen or grenade in a wrist pocket, the other player takes theirs: yours should stay put.
 - [ ] Do the wrist pockets still work after a few levels, a death and a resync?
-- [ ] Resin or ammo either of you picks up, including with the gravity gloves into the backpack: gone for the
-  other player too?
-- [ ] Anything that **duplicated** or **vanished** unexpectedly: what was it, and who took it first?
+- [ ] Anything else that **duplicated** or **vanished** unexpectedly: what was it, and who took it first?
 - [ ] A battery or keycard one player picks up: does a copy appear in front of the other player?
 - [ ] The health station's bug canister: after one player uses theirs, can the other still grab and use their
   own? (It shouldn't move or float.)
@@ -48,6 +49,8 @@ switching on, **Go to them**, batteries, hacking puzzle unlocks, health stations
 
 **What you see of each other**
 - [ ] The other player's shots: does every shot show a tracer from their gun?
+- [ ] The other player arms and throws a grenade: do you see it in their hand and in the air, and see and hear it go
+  off? Try a Xen grenade as well. It shouldn't hurt you, and your own grenades should stay where they are.
 - [ ] Upgrade a pistol or shotgun: does the other player see the upgrade on your gun, in the right place?
 - [ ] Crates and barrels the other player moved: does anything hang in the air?
 - [ ] Glowing eyes on an avatar: whose, where, and roughly when?

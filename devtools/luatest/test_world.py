@@ -10,8 +10,9 @@ import pytest
 
 from harness import Scenario, Session
 
-CLIP = "item_hlvr_clip_energygun"          # a consumable (prefix item_hlvr_clip)
-VIAL = "item_healthvial"                   # a consumable: what a wrist pocket would hold
+CLIP = "item_hlvr_clip_energygun"          # supplies: each player has their own, never synced
+PEN = "item_healthvial"                    # likewise
+SHARED = "item_hlvr_combine_console_tank"  # an item that is still shared: one takes it, gone for everyone
 PROP = "prop_physics"
 FAR = (500, 0, 0)                          # where the action is; the host stays at the origin
 
@@ -34,7 +35,7 @@ def world_session(**kw):
 def world_session_scenario():
     sc = Scenario()
     sc.add(CLIP, key="clip", name="", origin=(500, 0, 0), model="models/props/clip.vmdl")
-    sc.add(VIAL, key="vial", origin=(510, 20, 0), model="models/props/vial.vmdl")
+    sc.add(SHARED, key="vial", origin=(510, 20, 0), model="models/props/vial.vmdl")
     sc.add(PROP, key="crate", origin=(520, -30, 20), model="models/props/crate.vmdl")
     sc.add(PROP, key="barrel", name="the_barrel", origin=(540, 40, 20), model="models/props/barrel.vmdl")
     sc.add("trigger_once", key="trig", name="door_trigger", origin=(480, 0, 0))
@@ -49,7 +50,7 @@ def test_both_games_load_and_say_hello():
         assert g.errors() == []
         assert g.is_ready()
         hello = [l for l in g.amp_lines("hello")]
-        assert hello and hello[0].split()[1] == "5"            # A.PROTO
+        assert hello and hello[0].split()[1] == "6"            # A.PROTO
         assert hello[0].split()[4] == "1"                      # VR
         assert g.amp_lines("ready") == ["ready a2_quarantine_entrance"]
         assert g.lua.eval("AMP.cfg.mp") == "1"
@@ -109,13 +110,13 @@ def test_resolve_tolerates_small_position_drift():
 
 
 # ---- 3. shared consumable pickup ------------------------------------------------------------------
-def test_guest_pickup_of_ammo_clip_removes_hosts_copy():
+def test_guest_pickup_of_a_shared_item_removes_hosts_copy():
     s = world_session()
     s.run(1.0)                                    # scanItems notes items within 220 of the guest
-    assert s.host.valid(s.host.e("clip"))
-    s.guest.e("clip").Kill(s.guest.e("clip"))     # the guest's game took it (inventory / backpack)
-    run_until(s, lambda: not s.host.valid(s.host.e("clip")))
-    assert not s.host.valid(s.host.e("clip"))
+    assert s.host.valid(s.host.e("vial"))
+    s.guest.e("vial").Kill(s.guest.e("vial"))     # the guest's game took it (inventory / backpack)
+    run_until(s, lambda: not s.host.valid(s.host.e("vial")))
+    assert not s.host.valid(s.host.e("vial"))
     assert [m.kind for m in s.sent(src=2, kind="pg")] == ["pg"]
     # the host's copy was removed quietly: it must not echo a pickup back
     s.run(1.0)
@@ -419,7 +420,7 @@ def test_debug_log_lines_when_switched_on():
     s.guest.exec("amp_cfg debug 1")
     s.run(0.5)
     v = s.guest.e("vial")
-    s.guest.fire_event("item_pickup", userid=2, item=VIAL, item_name="", wasparentedto=0)
+    s.guest.fire_event("item_pickup", userid=2, item=SHARED, item_name="", wasparentedto=0)
     s.inject(2, 1, "pg " + s.guest.ref_of(v))
     s.run(0.3)
     s.guest.drain()
@@ -456,9 +457,9 @@ def test_C1_pocketed_or_held_item_survives_remote_pickup(how):
     g_vial = s.guest.e("vial")
     ref = s.guest.ref_of(g_vial)
     if how.startswith("pocket_event"):
-        s.guest.fire_event("player_stored_item_in_itemholder", userid=2, item=VIAL, item_name="")
+        s.guest.fire_event("player_stored_item_in_itemholder", userid=2, item=SHARED, item_name="")
     else:
-        s.guest.fire_event("item_pickup", userid=2, item=VIAL, item_name="", wasparentedto=0)
+        s.guest.fire_event("item_pickup", userid=2, item=SHARED, item_name="", wasparentedto=0)
     if how == "pocket_event_parented" or how == "hand_event":
         s.guest.parent(g_vial, s.guest.hand(1))
     s.inject(2, 1, "pg " + ref)                    # the host picked up its copy of the same vial
@@ -479,8 +480,8 @@ def test_released_item_is_shared_again():
     s = world_session()
     s.run(0.5)
     v = s.guest.e("vial")
-    s.guest.fire_event("item_pickup", userid=2, item=VIAL, item_name="", wasparentedto=0)
-    s.guest.fire_event("item_released", userid=2, item=VIAL, item_name="")
+    s.guest.fire_event("item_pickup", userid=2, item=SHARED, item_name="", wasparentedto=0)
+    s.guest.fire_event("item_released", userid=2, item=SHARED, item_name="")
     s.inject(2, 1, "pg " + s.guest.ref_of(v))
     s.run(0.3)
     assert not s.guest.valid(v)
@@ -492,11 +493,11 @@ def test_item_stays_protected_from_pocket_back_to_hand():
     s.run(0.5)
     v = s.guest.e("vial")
     ref = s.guest.ref_of(v)
-    s.guest.fire_event("item_pickup", userid=2, item=VIAL, item_name="", wasparentedto=0)
-    s.guest.fire_event("item_released", userid=2, item=VIAL, item_name="")
-    s.guest.fire_event("player_stored_item_in_itemholder", userid=2, item=VIAL, item_name="")
+    s.guest.fire_event("item_pickup", userid=2, item=SHARED, item_name="", wasparentedto=0)
+    s.guest.fire_event("item_released", userid=2, item=SHARED, item_name="")
+    s.guest.fire_event("player_stored_item_in_itemholder", userid=2, item=SHARED, item_name="")
     assert v.Attribute_GetIntValue(v, "amp_held", 0) == 2
-    s.guest.fire_event("player_removed_item_from_itemholder", userid=2, item=VIAL)
+    s.guest.fire_event("player_removed_item_from_itemholder", userid=2, item=SHARED)
     assert v.Attribute_GetIntValue(v, "amp_held", 0) == 1
     s.inject(2, 1, "pg " + ref)
     s.run(0.3)
@@ -514,23 +515,23 @@ def test_glove_catch_marks_the_exact_entity():
 def test_pickup_uses_the_entity_physgun_pickup_named_in_the_same_frame():
     """VR fires physgun_pickup (with entindex) alongside item_pickup: that exact entity wins over a nearer one."""
     s = world_session()
-    near = s.guest.spawn(VIAL, origin=(494, 12, 40), model="models/props/vial.vmdl")   # right at the hand
+    near = s.guest.spawn(SHARED, origin=(494, 12, 40), model="models/props/vial.vmdl")   # right at the hand
     s.run(0.5)
     v = s.guest.e("vial")
     s.guest.fire_event("physgun_pickup", userid=2, entindex=v.GetEntityIndex(v))
-    s.guest.fire_event("item_pickup", userid=2, item=VIAL, item_name="", wasparentedto=0)
+    s.guest.fire_event("item_pickup", userid=2, item=SHARED, item_name="", wasparentedto=0)
     assert v.Attribute_GetIntValue(v, "amp_held", 0) == 1
     assert near.Attribute_GetIntValue(near, "amp_held", 0) == 0
 
 
 def test_pocketed_item_is_the_one_just_let_go_of():
     s = world_session()
-    near = s.guest.spawn(VIAL, origin=(494, 12, 40), model="models/props/vial.vmdl")
+    near = s.guest.spawn(SHARED, origin=(494, 12, 40), model="models/props/vial.vmdl")
     s.run(0.5)
     v = s.guest.e("vial")
-    s.guest.fire_event("grabbity_glove_catch", userid=2, entindex=v.GetEntityIndex(v), item=VIAL)
-    s.guest.fire_event("item_released", userid=2, item=VIAL, item_name="")
-    s.guest.fire_event("player_stored_item_in_itemholder", userid=2, item=VIAL, item_name="")
+    s.guest.fire_event("grabbity_glove_catch", userid=2, entindex=v.GetEntityIndex(v), item=SHARED)
+    s.guest.fire_event("item_released", userid=2, item=SHARED, item_name="")
+    s.guest.fire_event("player_stored_item_in_itemholder", userid=2, item=SHARED, item_name="")
     assert v.Attribute_GetIntValue(v, "amp_held", 0) == 2
     assert near.Attribute_GetIntValue(near, "amp_held", 0) == 0
 
@@ -539,13 +540,13 @@ def test_pocketing_a_shared_item_takes_it_from_the_others_once():
     """Review HIGH-2: a pocketed health pen is taken, like one put in the backpack: the other's copy goes now.
     Using it later sends nothing more (the same ref could match another pen lying there)."""
     s = world_session()
-    s.host.spawn(VIAL, key="vial2", origin=(530, 20, 0), model="models/props/vial.vmdl")
-    s.guest.spawn(VIAL, key="vial2", origin=(530, 20, 0), model="models/props/vial.vmdl")
+    s.host.spawn(SHARED, key="vial2", origin=(530, 20, 0), model="models/props/vial.vmdl")
+    s.guest.spawn(SHARED, key="vial2", origin=(530, 20, 0), model="models/props/vial.vmdl")
     s.run(0.5)
     v = s.guest.e("vial")
-    s.guest.fire_event("item_pickup", userid=2, item=VIAL, item_name="", wasparentedto=0)
-    s.guest.fire_event("item_released", userid=2, item=VIAL, item_name="")
-    s.guest.fire_event("player_stored_item_in_itemholder", userid=2, item=VIAL, item_name="")
+    s.guest.fire_event("item_pickup", userid=2, item=SHARED, item_name="", wasparentedto=0)
+    s.guest.fire_event("item_released", userid=2, item=SHARED, item_name="")
+    s.guest.fire_event("player_stored_item_in_itemholder", userid=2, item=SHARED, item_name="")
     run_until(s, lambda: not s.host.valid(s.host.e("vial")))
     assert not s.host.valid(s.host.e("vial"))
     v.Kill(v)                                      # used, later
@@ -560,7 +561,7 @@ def test_stale_hand_mark_is_cleared_once_the_item_is_nowhere_near_our_hands():
     s = world_session()
     s.run(0.5)
     v = s.guest.e("vial")
-    s.guest.fire_event("item_pickup", userid=2, item=VIAL, item_name="", wasparentedto=0)
+    s.guest.fire_event("item_pickup", userid=2, item=SHARED, item_name="", wasparentedto=0)
     assert v.Attribute_GetIntValue(v, "amp_held", 0) == 1
     s.run(2.5)
     assert v.Attribute_GetIntValue(v, "amp_held", 0) == 1     # at our hand: kept
@@ -577,7 +578,7 @@ def test_pocket_mark_is_kept_unless_the_item_moves_about_far_from_us():
     s = world_session()
     s.run(0.5)
     v = s.guest.e("vial")
-    s.guest.fire_event("player_stored_item_in_itemholder", userid=2, item=VIAL, item_name="")
+    s.guest.fire_event("player_stored_item_in_itemholder", userid=2, item=SHARED, item_name="")
     assert v.Attribute_GetIntValue(v, "amp_held", 0) == 2
     s.guest.set_origin(v, (480, 0, -5000))         # wherever the game keeps pocketed items: still
     s.run(3.0)
@@ -609,16 +610,16 @@ BATTERY = "item_hlvr_prop_battery"         # a quest item: everyone gets their o
 
 
 def test_glove_pulled_item_is_reported_even_though_the_scan_never_saw_it_near_us():
-    sc = Scenario().add(CLIP, key="far_clip", origin=(480, 700, 0), model="models/props/clip.vmdl")
+    sc = Scenario().add(SHARED, key="far_item", origin=(480, 700, 0), model="models/props/clip.vmdl")
     sc.place_player("guest", (480, 0, 0))
     s = Session(sc)
     s.run(0.5)
-    c = s.guest.e("far_clip")
-    s.guest.fire_event("grabbity_glove_catch", userid=2, entindex=c.GetEntityIndex(c), item=CLIP)
+    c = s.guest.e("far_item")
+    s.guest.fire_event("grabbity_glove_catch", userid=2, entindex=c.GetEntityIndex(c), item=SHARED)
     s.guest.teleport_player((480, -700, 0))       # wherever we are when it goes into the backpack
     c.Kill(c)
-    run_until(s, lambda: not s.host.valid(s.host.e("far_clip")))
-    assert not s.host.valid(s.host.e("far_clip"))
+    run_until(s, lambda: not s.host.valid(s.host.e("far_item")))
+    assert not s.host.valid(s.host.e("far_item"))
     assert len(s.sent(src=2, kind="pg")) == 1
     assert s.errors() == {}
 
@@ -689,7 +690,7 @@ def test_pickup_far_from_the_hands_marks_nothing():
     s.run(0.5)
     v = s.guest.e("vial")
     s.guest.teleport_player((-3000, 0, 0))
-    s.guest.fire_event("item_pickup", userid=2, item=VIAL, item_name="", wasparentedto=0)
+    s.guest.fire_event("item_pickup", userid=2, item=SHARED, item_name="", wasparentedto=0)
     assert v.Attribute_GetIntValue(v, "amp_held", 0) == 0
 
 
@@ -1009,11 +1010,11 @@ def test_vr_shot_uses_the_gun_near_our_hand_when_the_hand_reports_the_multitool(
 
 # ---- second two-headset session (2026-12-14) --------------------------------------------------------
 def test_a_pickup_of_something_we_never_came_near_is_still_found():
-    """Resin the level made after loading, far from the host: the guest's pickup was MISSING on the host."""
+    """An item the level made after loading, far from the host: the guest's pickup was MISSING there (resin, then)."""
     s = world_session()
     s.run(1.0)
-    hr = s.host.spawn("item_hlvr_crafting_currency_large", origin=(3000, 500, 0), model="models/resin_large.vmdl")
-    gr = s.guest.spawn("item_hlvr_crafting_currency_large", origin=(3000, 500, 0), model="models/resin_large.vmdl")
+    hr = s.host.spawn(SHARED, origin=(3000, 500, 0), model="models/resin_large.vmdl")
+    gr = s.guest.spawn(SHARED, origin=(3000, 500, 0), model="models/resin_large.vmdl")
     ref = s.guest.ref_of(gr)
     s.inject(1, 2, "pg %s" % ref)
     s.run(0.5)
@@ -1115,3 +1116,169 @@ def test_a_hand_pose_helper_out_in_the_world_is_still_sent():
     s.guest.fire_output(s.guest.e("hp"), "OnHandPosed")
     s.run(1.0)
     assert [m for m in s.messages if m.verb == "w" and m.payload.startswith("io ")]
+
+
+# ---- supplies are each player's own (2026-12-14) -----------------------------------------------------
+SUPPLIES = [CLIP, PEN, "item_hlvr_crafting_currency_small", "item_hlvr_grenade_frag", "item_hlvr_prop_ammobag"]
+
+
+def supply_session(cls):
+    sc = Scenario().add(cls, key="it", origin=(500, 0, 0), model="models/supply.vmdl").place_player("guest", (480, 0, 0))
+    s = Session(sc)
+    s.run(1.0)
+    return s
+
+
+@pytest.mark.parametrize("cls", SUPPLIES)
+def test_taking_supplies_leaves_the_others_copy(cls):
+    s = supply_session(cls)
+    g = s.guest.e("it")
+    s.guest.fire_event("grabbity_glove_catch", userid=2, entindex=g.GetEntityIndex(g), item=cls)
+    s.guest.fire_event("item_released", userid=2, item=cls, item_name="")
+    s.guest.fire_event("player_stored_item_in_itemholder", userid=2, item=cls, item_name="")
+    s.run(0.5)
+    g.Kill(g)
+    s.run(1.5)
+    assert s.sent(src=2, kind="pg") == []
+    assert s.host.valid(s.host.e("it"))
+    s.inject(1, 2, "pg " + s.host.ref_of(s.host.e("it")))     # a stray one (an older build) is ignored
+    assert s.host.valid(s.host.e("it"))
+    assert s.errors() == {}
+
+
+@pytest.mark.parametrize("cls", SUPPLIES)
+def test_carrying_supplies_does_not_drag_the_others_copy(cls):
+    s = supply_session(cls)
+    g, h = s.guest.e("it"), s.host.e("it")
+    before = s.host.origin(h)
+    s.guest.fire_event("physgun_pickup", userid=2, entindex=g.GetEntityIndex(g))
+    push_prop(s, s.guest, g, dx=120)
+    s.run(3.0)
+    assert s.sent(src=2, kind="p") == [] and s.sent(src=2, kind="pr") == []
+    s.inject(1, 2, "p %s 900 0 20 0 0 0" % s.host.ref_of(h))
+    s.run(0.3)
+    assert s.host.origin(h) == before and not s.host.frozen(h)
+    assert s.errors() == {}
+
+
+def test_a_supply_crate_smashed_by_one_player_breaks_for_both():
+    """Taken away without breaking, the other player would never get what their crate drops."""
+    s = supply_session("item_item_crate")
+    h = s.host.e("it")
+    g = s.guest.e("it")
+    g.Kill(g)
+    s.run(1.0)
+    assert len(fired_inputs(s.host, h, "Break")) == 1
+    assert s.sent(src=1, kind="bk") == [] and s.sent(src=1, kind="pg") == []
+    assert s.errors() == {}
+
+
+# ---- grenades: the others see a stand-in and the explosion ---------------------------------------------
+FRAG, XEN = "item_hlvr_grenade_frag", "item_hlvr_grenade_xen"
+FRAG_BOOM = "particles/entity/env_explosion/explosion_grenade.vpcf"
+XEN_BOOM = "particles/entity/env_explosion/explosion_xen_grenade.vpcf"
+
+
+def stand_ins(game):
+    return [e for e in game.lua.globals().Entities.FindAllByClassname(None, "prop_dynamic_override").values()
+            if "grenade" in (e.GetModelName(e) or "")]
+
+
+def grenade_session(cls):
+    sc = Scenario().add(cls, key="nade", origin=(500, 0, 40), model="models/nade.vmdl").place_player("guest", (480, 0, 0))
+    s = Session(sc)
+    s.run(0.5)
+    g = s.guest.e("nade")
+    hx, hy, hz = s.guest.origin(s.guest.hand(1))
+    s.guest.set_origin(g, (hx, hy, hz))
+    s.guest.fire_event("physgun_pickup", userid=2, entindex=g.GetEntityIndex(g))
+    s.guest.fire_event("item_pickup", userid=2, item=cls, item_name="", wasparentedto=0)
+    s.run(0.3)
+    return s, g
+
+
+def throw(s, g, dx=400):
+    x, y, z = s.guest.origin(g)
+    s.guest.fire_event("item_released", userid=2, item=g.GetClassname(g), item_name="")
+    for i in range(15):
+        s.guest.set_origin(g, (x + dx * (i + 1) / 15, y, z))
+        s.step()
+
+
+def test_an_armed_grenade_is_shown_to_the_other_player_and_explodes_there():
+    s, g = grenade_session(FRAG)
+    assert s.sent(src=2, kind="gn") == []                  # only held: nothing yet
+    s.guest.fire_event("player_armed_grenade", userid=2)
+    s.run(0.3)
+    assert len(stand_ins(s.host)) == 1                     # in their hand
+    throw(s, g)
+    s.run(0.3)
+    (ghost,) = stand_ins(s.host)
+    assert abs(s.host.origin(ghost)[0] - s.guest.origin(g)[0]) < 5
+    own = s.host.e("nade")
+    assert s.host.origin(own) == (500, 0, 40)              # the host's own grenade isn't touched
+    g.Kill(g)
+    s.run(0.3)
+    assert len(s.sent(src=2, kind="gx")) == 1
+    assert stand_ins(s.host) == []
+    assert list(s.host.F.particles.values()).count(FRAG_BOOM) == 1
+    assert "Grenade.Explode" in [x[1] for x in s.host.F.sounds.values()]
+    assert s.host.valid(own)
+    assert s.sent(src=1, kind="gn") == [] and s.sent(src=1, kind="gx") == []     # no echo
+    assert s.errors() == {}
+
+
+def test_a_thrown_xen_grenade_is_shown_without_an_armed_event():
+    s, g = grenade_session(XEN)
+    throw(s, g)
+    s.run(0.2)
+    assert len(stand_ins(s.host)) == 1
+    g.Kill(g)
+    s.run(0.2)
+    assert XEN_BOOM in list(s.host.F.particles.values())
+    assert s.errors() == {}
+
+
+def test_a_grenade_put_away_or_never_thrown_makes_no_explosion():
+    s, g = grenade_session(FRAG)
+    s.guest.fire_event("item_released", userid=2, item=FRAG, item_name="")
+    s.guest.fire_event("player_stored_item_in_itemholder", userid=2, item=FRAG, item_name="")
+    s.run(0.5)
+    g.Kill(g)
+    s.run(0.5)
+    assert s.sent(src=2, kind="gn") == [] and s.sent(src=2, kind="gx") == []
+    assert s.errors() == {}
+
+
+def test_a_thrown_dud_is_forgotten():
+    s, g = grenade_session(XEN)
+    throw(s, g)
+    s.run(13)
+    assert stand_ins(s.host) == []
+    g.Kill(g)
+    s.run(0.5)
+    assert s.sent(src=2, kind="gx") == []
+    assert s.errors() == {}
+
+
+def test_a_grenade_we_never_held_is_not_sent():
+    """One a soldier threw: each world has its own."""
+    s = world_session()
+    g = s.guest.spawn(FRAG, origin=(900, 0, 40), model="models/nade.vmdl")
+    s.run(0.5)
+    throw(s, g, dx=-300)
+    g.Kill(g)
+    s.run(0.5)
+    assert s.sent(src=2, kind="gn") == [] and s.sent(src=2, kind="gx") == []
+
+
+def test_a_stand_in_goes_when_its_player_falls_silent_and_they_are_capped():
+    s = world_session()
+    for i in range(1, 40):
+        s.inject(1, 2, "gn %d 1 100 0 50 0 0 0" % i)
+    s.inject(1, 2, "gn 50 7 100 0 50 0 0 0")               # no such kind
+    s.run(0.2)
+    assert len(stand_ins(s.host)) == 16
+    s.run(2.5)
+    assert stand_ins(s.host) == []
+    assert s.errors() == {}

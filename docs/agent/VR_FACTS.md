@@ -49,7 +49,8 @@ numbers; grep the symbol.
 5. **Health stations aren't synced.** **Seen working without it:** each world keeps its own station and
    canister. The second session's floating canister was the quest copy moving it: canisters are never moved now.
 6. **Guest death, join and resync load the host's save**, so the guest takes on the host's player state:
-   health, ammo, resin, upgrades, pockets, backpack. **Open** (plan phase 5; revive, 11.1, removes most of it).
+   health, ammo, resin, upgrades, pockets, backpack. **Kept, by the user's choice**
+   (plan phase 5); revive (11.1) would make loads rarer.
 7. **Pickups were detected by guessing from what disappeared nearby** (`scanItems`). **Partly fixed:** an item
    the VR events say we grabbed is tracked (`trackTaken`) and reported when it goes; an unknown ref stamps what's
    unstamped at its spot and looks again (`resolve`). Items that never pass through a hand still use the guess.
@@ -86,7 +87,7 @@ Unused events relevant to the plan, with their fields:
 | `player_drop_ammo_in_backpack` | userid, ammotype |
 | `player_drop_resin_in_backpack` | userid |
 | `player_retrieved_backpack_clip` | userid |
-| `player_health_pen_used`, `player_armed_grenade` | userid |
+| `player_health_pen_used`, `player_armed_grenade` | userid (the armed event sits by the pin grenades' `ArmGrenade` in server.dll; unconfirmed for xen ones) |
 | `player_using_healthstation` | userid |
 | `health_station_open` | (none) |
 | `player_teleport_finish` | userid, positionX/Y/Z, map_name |

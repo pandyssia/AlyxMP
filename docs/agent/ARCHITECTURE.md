@@ -97,7 +97,7 @@ connection is dropped if more than 160 MB is queued for it.
 | 25 SaveRequest | C>H | a guest asks the host to save |
 | 26 Lan | H>C | **fork:** `1`/`0`, the host's LAN mode; a guest on Auto follows it (sent on join and on every change) |
 
-- `Session.Proto` must equal Lua `A.PROTO` (**fork:** 5, was 4: `tg` gained a field, `Msg.Lan`, the trigger rules
+- `Session.Proto` must equal Lua `A.PROTO` (**fork:** 6; 6 added `gn`/`gx`; 5: `tg` gained a field, `Msg.Lan`, the trigger rules
   below); `hello` reports a mismatch.
 - `MaxPlayers` = 8. `DefaultPort` = 27420. Host is player id 1.
 - `PlayerState` wire: `map time x y z yaw pitch eyeh flags weapon`. Flags: 1 = VR, 4 = dead, 16 = reloading
@@ -139,7 +139,8 @@ fired (**fork:** `p` the player walked in, `o` something they carried or threw s
 `io ref Output` an interaction output · `us` used (NoVR useextra only) · `ai ref value pos` wheel or lever
 progress · `nh`/`np`/`ne` host enemy health/position/target · `nd` guest damage to an enemy · `sh` shot tracer ·
 `na` host audit of living enemies · `pa` host resting position of moved props · `J <msg>` journal catch-up ·
-**fork:** `gu` the upgrades on the gun in a VR hand (below).
+**fork:** `gu` the upgrades on the gun in a VR hand (below) · `gn id kind x y z p y r` their live grenade ·
+`gx id kind x y z` it went off.
 
 **Ownership.** Whoever's game moves a prop simulates it and streams it at 15 Hz (30 in LAN mode; markers
 30 Hz); the others call `DisableMotion()` and follow it, shown 120 ms behind (90 in LAN mode). **fork:** never
@@ -216,8 +217,12 @@ units below it and still dropping.
 not new top-level locals ("main function has more than 200 local variables" at load).
 
 **Item categories:**
-- consumable prefixes (`item_hlvr_clip`, `crafting_currency`, `item_healthvial`, `item_hlvr_grenade`,
-  `item_item_crate`, `item_hlvr_prop_ammobag`): picked up by one player, gone for everyone
+- supplies (`item_hlvr_clip*`, `item_hlvr_crafting_currency*`, `item_healthvial`, `item_hlvr_grenade*`,
+  `item_hlvr_prop_ammobag`). **fork:** each player's own (`W.ownItem`): no `pg`, `p`, `pr`, `pa` or `bk` is sent or
+  accepted for them. (Upstream: picked up by one player, gone for everyone.)
+- `item_item_crate`: shared. **fork:** a `pg` for one fires its `Break` instead of `Kill`, so each player's crate
+  drops its own contents
+- any other `item_*`: picked up by one player, gone for everyone (`pg`)
 - personal (`item_hlvr_weapon*`, multitool, flashlight): never removed from other players
 - quest (battery, health station vial, reviver heart, keycard, vodka bottle model): copied to everyone through `us`.
   Upstream sends `us` only from NoVR's useextra hook. **fork:** a VR grab sends it once per item (`markHeld`), and
@@ -241,6 +246,14 @@ class (`HELD_FIND` 72, `POCKET_FIND` 140).
   streaming (`pr`).
 - **fork (review HIGH-2):** pocketing a shared item sends `pg` at once (`HK.pocketTaken`), once: its later use
   sends nothing (`W.suppressItem`), since the same ref could match another copy lying where it was.
+
+**fork: grenades.** `HK.GRENADES` (kind 1 frag, 2 xen; model, glow, explosion effect and sound). `HK.trackGrenade`
+notes each one we've had in hand (`markHeld`, `W.OnPickup`); it's live once `player_armed_grenade` fires (the one
+nearest a hand) or once thrown (faster than `THROW_SPEED` 150, over `THROW_REACH` 40 from the hands; a dud is
+forgotten after `THROWN_LIVE` 10 s). `HK.sendGrenades` streams `gn`, and `gx` when the entity is gone while live and
+not pocketed. The receiver draws a non-solid `prop_dynamic_override` named `amp_pp` (at most `GHOST_MAX` 16, dropped
+after `GHOST_TIMEOUT` 2 s of silence). No damage: the real grenade's reaches others as `nd`/`kd`/`bk`. Never
+journaled. The launcher counts `gn` as streamed, `gx` as a one-off.
 
 **fork: debug log.** `-ampdebug` (or `amp_cfg debug 1`) prints `[AMPDBG]` lines: every world message out and in
 (with what it resolved to; streamed kinds `p pr np ai nh` at most once per object every `W.LOG_EVERY` 2 s, review

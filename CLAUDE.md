@@ -32,8 +32,10 @@ github.com/Requiem-Software/AlyxMP (GPL-3.0, upstream author "Hiorac") v0.6.2, c
 - They can't test alone (two people, two headsets). Their sessions are normal play with **Debug log** on; they
   send the folders **Save logs** makes (host on this PC's desktop, guest on a network share). Read both logs, then
   fix the general cause. Batch fixes so one session confirms several. Checklist: `docs/PLAYTEST.md`.
-- What they've reported, and where each stands: the plan's "Where it stands". Their choices so far: resin stays
-  shared (whoever picks it up gets it). **A guest doesn't keep any of their own items through loads of the host's
+- What they've reported, and where each stands: the plan's "Where it stands". Their choices so far: **supplies
+  (ammo, resin, health pens, grenades) are each player's own** (2026-12-14, replacing "resin stays shared"): never
+  synced, neither taken nor moved (`W.ownItem`); supply crates still break for everyone, and a live grenade is only
+  shown to the others (`gn`/`gx`, no damage). **A guest doesn't keep any of their own items through loads of the host's
   save** (decided 2026-12-14): health, ammo, resin, upgrades and pockets all follow the host's save. Keeping
   upgrades alone gave free upgrades (the host's save refunds the resin spent), and pockets must never be touched.
 
@@ -59,7 +61,7 @@ github.com/Requiem-Software/AlyxMP (GPL-3.0, upstream author "Hiorac") v0.6.2, c
 - This build is VR-only at the surface (no NoVR install option, no NoVR or Windowed checkbox, always launches in
   VR). The NoVR code underneath (Lua, ModFiles, Session) is kept on purpose: keep it working when changing shared
   paths (for example, keep the `picked_up` check alongside the VR checks).
-- Bump `A.PROTO` (main.lua) and `Session.Proto` together when the protocol changes (now 5).
+- Bump `A.PROTO` (main.lua) and `Session.Proto` together when the protocol changes (now 6).
 - Check entity classes, models, outputs and event fields against the game's files (`devtools/vpkgrep.py`) rather
   than guessing. `devtools/ents.py` dumps a map's entities and outputs. `alyxmp/trigger_rules.lua` (the ambush
   triggers that fire for everyone at once) is generated: rerun `devtools/gen_trigger_rules.py` after a game
@@ -103,7 +105,7 @@ on load, `-ampdebug`/`-condebug` found there are moved into the Debug log checkb
 `devtools/luatest/` runs the real, unmodified mod Lua (Lua 5.1 via lupa) in two connected games (host id 1, guest
 id 2, both VR) against a fake HL:Alyx engine, with a launcher-style relay. Run it after any Lua change:
 `devtools\luatest\run.ps1` (creates the venv on first use) or
-`devtools\luatest\.venv\Scripts\python -I devtools\luatest\run_tests.py`. 78 tests pass; no known-bug (`xfail`)
+`devtools\luatest\.venv\Scripts\python -I devtools\luatest\run_tests.py`. 95 tests pass; no known-bug (`xfail`)
 markers are left. For a new fix, write a test that fails on the old code and passes on the new.
 - world.lua's main chunk is at Lua 5.1's 200-locals limit: put new helpers in a table (`HK`, `W`), not new
   top-level locals. main.lua code above a local's definition reaches it through `A` (for example

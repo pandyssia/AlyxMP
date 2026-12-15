@@ -19,7 +19,7 @@ played in VR. **seen working** = confirmed in a two-headset session. **open** = 
 | Bug canister floated for the host after the guest used theirs | The quest copy moved the host's canister | Built (canisters never moved) |
 | **Go to them** didn't work for the guest | The game is paused while SteamVR's dashboard is open | Seen working |
 | Crates floating on the guest | Placed objects were left asleep in mid-air | Built |
-| Resin not shared | It is shared; some pickups missed their match | Kept shared (the user's choice); misses built |
+| Resin not shared | It was shared; some pickups missed their match | Replaced (the user's choice, 2026-12-14): ammo, resin, health pens and grenades are each player's own, nothing about them is synced. Built |
 | Guest fell out of the level past a held loading zone | Teleports didn't hold while falling | Built (fall rescue, checked teleports) |
 | Items out of sync after the host died | The guest dropped the host's pushed save; over-long console commands were thrown away | Built |
 | Other player's gun upgrades not shown | Not synced | Built (`gu`) |
@@ -170,7 +170,9 @@ free, and wrist pockets must never be restored by script. What a script can read
    checkpoint. Removes most of H3 and H6. Research: stopping death in VR by script, and blocking input while
    downed without breaking the hands.
 2. **Difficulty scaling (S-M):** host settings for enemy health and damage, optionally extra enemies.
-3. **Loot rules (M):** shared (now; the user's choice for resin), a copy for each player, or resin split.
+3. **Loot rules (M):** *decided 2026-12-14 and built:* a copy for each player (`W.ownItem`). A guest takes
+   the host's counts on every load, so anything only the guest had picked up was lost to both players. Supplies come
+   to about twice the single-player amount; if it's too easy, raise the difficulty (11.2) rather than sharing again.
 4. **Upgrade stations (S-M):** mark a station "in use by <name>" while one player is at it.
 5. **Handing items over (M):** hand to hand, the receiver's game taking control as soon as they grab it.
 
@@ -181,7 +183,8 @@ free, and wrist pockets must never be restored by script. What a script can read
    free them.
 3. **Elevators and moving platforms:** sync the platform from whoever set it moving; send positions relative to
    the platform so avatars don't jitter.
-4. **Grenades:** play the other player's explosion (no damage); check an armed grenade isn't frozen mid-throw.
+4. **Grenades:** *built:* the other player's grenade is shown as a stand-in with no physics, and its
+   explosion played without damage (`gn`/`gx`). Left: enemies' grenades, the shotgun's grenade launcher.
 5. **Hacking puzzles:** "<name> is hacking..." at the puzzle; keep it from being started twice.
 6. **Cutscenes and story scenes:** list scenes started near only one player; play the lines for everyone or
    gather everyone first.
@@ -225,7 +228,9 @@ free, and wrist pockets must never be restored by script. What a script can read
 | C3b cranks | A crank finished elsewhere is settled where theirs ended before the completion outputs lock it | The debug log's "settled at" |
 | H4 late triggers | Hooked within 5 s | |
 | Push buttons | `func_physical_button` `OnIn`/`OnOut` hooked (69 connections in the campaign, 6 on `OnPressed`) and replayed as themselves | That `OnIn` fires in VR |
-| Pickups (phase 2) | Grabbed shared items tracked until they go; unknown refs stamp what's at their spot (second session's resin) | Resin and ammo in the next session |
+| Pickups (phase 2) | Grabbed shared items tracked until they go; unknown refs stamp what's at their spot (second session's resin) | Other shared items in the next session |
+| Own supplies | `W.ownItem`: clips, resin, health pens, grenades and ammo bags send and accept no `pg`/`p`/`pr`/`pa`/`bk`; a smashed `item_item_crate` breaks the other's instead of deleting it | Both can take the same supplies; crates drop for both |
+| Grenades (phase 12.4) | `gn`/`gx`: a grenade we armed or threw is streamed to a stand-in over there; when it's gone, the explosion's effect and sound play | The arming event fires and finds the right grenade; how it looks; whether a xen grenade that fizzles wrongly explodes over there |
 | Quest copies | A battery or keycard taken by one player is put in front of each other player. Never a health station canister, an item the player has had in hand, one they hold, or one fitted into something; a moved copy is woken | That it feels right |
 | Moved objects | Woken after placing so they don't hang; the host's audit gives up on an object after 3 tries | No floating crates |
 | Teleports | Wait while the game is paused (dashboard); checked 0.2 s later, with `point_teleport` as a fallback, up to 3 tries | Seen working for **Go to them**; the fallback is untested |
@@ -256,8 +261,8 @@ settled by the canister rule above; MEDIUM-3 (quest copies moving items too ofte
 |---|---|---|
 | **Go to them** didn't work for the guest | The command arrived while SteamVR's dashboard had the game paused; every spot beside the target traced as blocked | Fixed; seen working in the second session |
 | Crates floated on the guest | Objects the host moved were placed with zero velocity and stayed asleep in mid-air | Fixed (built) |
-| Resin doesn't seem shared | Resin is shared (8 `pg` each way, all matched) | Kept shared (the user's choice) |
-| Ammo unclear | Clips are shared like resin | As designed |
+| Resin doesn't seem shared | Resin is shared (8 `pg` each way, all matched) | Kept shared then; separate per player since 2026-12-14 |
+| Ammo unclear | Clips were shared like resin | Same |
 | Batteries shareable | `us` and the quest copy | Works |
 | Hacking puzzle unlocks sync | Station `io` replays | Works |
 | Health stations work, separately per player | Both stations logged `OnStationOpenReady`/`OnHealingPlayerStart` | Works |
@@ -312,7 +317,8 @@ Finish a stage, play a chapter or two with it, then start the next.
 |---|---|
 | Phase 12.3: elevators and moving platforms | open |
 | Phase 12.1-12.2: Jeff, barnacles | open |
-| Phase 12.4-12.7: grenades, hacking, cutscenes, intro | open |
+| Phase 12.4: grenades | built |
+| Phase 12.5-12.7: hacking, cutscenes, intro | open |
 | Phase 4: VR interactions audit | push buttons built |
 | Phase 5: keep guest inventory on join and resync | open |
 | Phase 14.1-14.3: co-op saves, host crash recovery, problem reports | Save logs built |

@@ -25,6 +25,8 @@
 --   ne  ref id                     host: which player an enemy is after (-1: nobody)
 --   nd  ref damage x y z           a player hurt an enemy in their world - the host applies it
 --   sh  weapon x y z hit nx ny nz  the sender's shot landed there - draw a tracer and impact
+--   gn  id kind x y z pitch yaw roll  the sender's live grenade - show a stand-in there
+--   gx  id kind x y z             it went off there - play the explosion (no damage)
 --   na  seq part parts ref|x,y,z ...  host: the enemies alive in its world, every few seconds (in parts);
 --                                  the others remove what the host no longer has and pair up the rest
 --   pa  ref x y z pitch yaw roll   host: where a moved object rests in its world (a few every few seconds);
@@ -49,7 +51,7 @@ local HOSTILE_NPCS = { "npc_combine_s", "npc_zombie", "npc_antlion", "npc_headcr
 local TARGET_PREFIX = "amp_target"   -- + "_<player id>", the avatars' bullseyes (main.lua)
 local HOSTILE_SET = {}
 for _, c in ipairs(HOSTILE_NPCS) do HOSTILE_SET[c] = true end
--- picked up by one player, gone for everyone; but using one never gives it to the others
+-- supplies: using one never gives it to the others
 local CONSUMABLE_PREFIXES = { "item_hlvr_clip", "item_hlvr_crafting_currency", "item_healthvial", "item_hlvr_grenade",
     "item_item_crate", "item_hlvr_prop_ammobag" }
 -- quest items (what NoVR keeps in the wrist pockets as valuables): when one player takes one, everybody
@@ -137,7 +139,7 @@ W.Debug = dbg
 -- Streamed updates (an object's or enemy's position, many a second each) would flood the debug log (written
 -- to disk with -condebug, and forwarded to the launcher line by line) and change the frame times it's there
 -- to diagnose: each object's stream is logged at most once every couple of seconds. One-off events always are.
-W.LOG_STREAMS = { p = true, pr = true, np = true, ai = true, nh = true }
+W.LOG_STREAMS = { gn = true, p = true, pr = true, np = true, ai = true, nh = true }
 W.LOG_EVERY = 2
 W.logged = {}
 function W.logStream(dir, kind, ref)
@@ -169,6 +171,14 @@ local function consumable(class)
         if class:sub(1, #prefix) == prefix then return true end
     end
     return false
+end
+
+-- fork: supplies are each player's own (the user's choice, 2026-12-14): everyone's world has its own copy, and
+-- nothing about it is synced, neither who took it nor where it's carried. (A guest takes the host's counts on
+-- every load, so what only the guest had picked up would be lost to both.) Supply crates (item_item_crate)
+-- aren't in here: they break for everyone, and each player collects what their own crate drops.
+function W.ownItem(class)
+    return consumable(class) and class:sub(1, 15) ~= "item_item_crate"
 end
 
 -- everyone gets their own weapons and tools: picking these up never removes anyone else's
@@ -505,6 +515,7 @@ end
 local function propClass(e)
     local class = e:GetClassname()
     return (PROP_CLASSES[class] or class:sub(1, 5) == "item_") and not e:GetMoveParent() and not questItem(e)
+        and not W.ownItem(class)
 end
 
 -- motion is judged against where the object last settled, not frame to frame: constrained things
@@ -659,6 +670,21 @@ local function sendOwned(now)
     end
 end
 
+-- where a streamed object is at time rt, between the updates we have of it (snaps: oldest first, not empty)
+function W.sample(snaps, rt)
+    local n = #snaps
+    if n == 1 or rt <= snaps[1].t then return snaps[1].pos, snaps[1].ang end
+    if rt >= snaps[n].t then return snaps[n].pos, snaps[n].ang end
+    for i = n - 1, 1, -1 do
+        local a, b = snaps[i], snaps[i + 1]
+        if a.t <= rt then
+            local f = (rt - a.t) / math.max(b.t - a.t, 0.001)
+            return a.pos + (b.pos - a.pos) * f, { a.ang[1] + angDiff(b.ang[1], a.ang[1]) * f,
+                a.ang[2] + angDiff(b.ang[2], a.ang[2]) * f, a.ang[3] + angDiff(b.ang[3], a.ang[3]) * f }
+        end
+    end
+end
+
 local function renderRemote(now)
     for e, st in pairs(W.props) do
         if st.remote then
@@ -668,28 +694,10 @@ local function renderRemote(now)
                 releaseRemote(st)
             else
                 local snaps = st.snaps
-                local n = #snaps
-                if n > 0 then
+                if #snaps > 0 then
                     local _, interp = propTiming()
-    local rt = now - interp
-                    local pos, ang
-                    if rt <= snaps[1].t or n == 1 then
-                        pos, ang = snaps[1].pos, snaps[1].ang
-                    elseif rt >= snaps[n].t then
-                        pos, ang = snaps[n].pos, snaps[n].ang
-                    else
-                        for i = n - 1, 1, -1 do
-                            local a, b = snaps[i], snaps[i + 1]
-                            if a.t <= rt then
-                                local f = (rt - a.t) / math.max(b.t - a.t, 0.001)
-                                pos = a.pos + (b.pos - a.pos) * f
-                                ang = { a.ang[1] + angDiff(b.ang[1], a.ang[1]) * f,
-                                        a.ang[2] + angDiff(b.ang[2], a.ang[2]) * f,
-                                        a.ang[3] + angDiff(b.ang[3], a.ang[3]) * f }
-                                break
-                            end
-                        end
-                    end
+                    local rt = now - interp
+                    local pos, ang = W.sample(snaps, rt)
                     while #snaps > 2 and snaps[2].t < rt do table.remove(snaps, 1) end
                     if pos then
                         e:SetAbsOrigin(pos)
@@ -747,7 +755,8 @@ local function scanItems(now, p)
     end
     for _, e in ipairs(Entities:FindAllInSphere(here, ITEM_RADIUS)) do
         local class = e:GetClassname()
-        if class:sub(1, 5) == "item_" and not personalItem(class) and not questItem(e) and not W.items[e] then
+        if class:sub(1, 5) == "item_" and not personalItem(class) and not W.ownItem(class) and not questItem(e)
+            and not W.items[e] then
             W.items[e] = { ref = refOf(e), pos = e:GetOrigin() }
         end
     end
@@ -759,7 +768,7 @@ end
 local function trackTaken(e)
     if not e or not IsValidEntity(e) then return end
     local class = e:GetClassname()
-    if class:sub(1, 5) ~= "item_" or personalItem(class) or questItem(e) then return end
+    if class:sub(1, 5) ~= "item_" or personalItem(class) or W.ownItem(class) or questItem(e) then return end
     local it = W.items[e]
     if not it then
         it = { ref = refOf(e), pos = e:GetOrigin() }
@@ -1498,6 +1507,148 @@ local function onShot(from, weapon, pos, hit, normal)
 end
 
 ---------------------------------------------------------------------------------------------------
+-- fork: grenades. Supplies aren't synced (W.ownItem), so the others wouldn't see one thrown. They get a
+-- stand-in: a model with no physics and no damage that follows ours, and the explosion's effect and sound
+-- where ours goes off. What the real one does to enemies and breakables reaches them as it always did (nd,
+-- kd, bk); nothing is hurt twice, and the other players aren't hurt by it at all.
+--   gn  id kind x y z pitch yaw roll   our live grenade is here (streamed)
+--   gx  id kind x y z                  it went off here
+-- Only grenades we've had in hand: one a soldier throws is each world's own. It's live once the game says
+-- it was armed (player_armed_grenade, which doesn't name it: the one nearest our hands), or once thrown: the
+-- files only show the pin grenades sending that event, not the xen ones.
+
+HK.GRENADES = {
+    { class = "item_hlvr_grenade_frag", model = "models/weapons/vr_grenade/grenade.vmdl",
+      glow = "particles/weapon_fx/vr_grenade_glow.vpcf", snd = "Grenade.Explode",
+      boom = "particles/entity/env_explosion/explosion_grenade.vpcf" },
+    { class = "item_hlvr_grenade_xen", model = "models/weapons/vr_xen_grenade/vr_xen_grenade.vmdl",
+      glow = "particles/weapon_fx/vr_xen_grenade_glow.vpcf", snd = "XenGrenade.Explode",
+      boom = "particles/entity/env_explosion/explosion_xen_grenade.vpcf" },
+}
+HK.THROW_SPEED = 150          -- away from our hands and faster than this (units/s): thrown
+HK.THROW_REACH = 40
+HK.THROWN_LIVE = 10           -- one thrown without the armed event counts as live this long
+HK.GHOST_TIMEOUT = 2          -- a stand-in we hear nothing about goes
+HK.GHOST_MAX = 16
+W.grenades = {}               -- ours: entity -> { id, kind, pos, at, armed, thrown, pocket, sent, sentPos }
+W.grenadeId = 0
+W.ghosts = {}                 -- theirs: "player:id" -> { e, fx, snaps, last }
+
+function HK.trackGrenade(e, armed)
+    if not active() or not e or not IsValidEntity(e) then return end
+    local rec = W.grenades[e]
+    if not rec then
+        local class = e:GetClassname()
+        local kind
+        for i, g in ipairs(HK.GRENADES) do if g.class == class then kind = i end end
+        if not kind then return end
+        W.grenadeId = W.grenadeId % 999 + 1
+        rec = { id = W.grenadeId, kind = kind, pos = e:GetCenter(), at = Time() }
+        W.grenades[e] = rec
+    end
+    rec.thrown = nil          -- (back in hand)
+    if armed then rec.armed = true end
+    return rec
+end
+
+function HK.sendGrenades(now, p)
+    if next(W.grenades) == nil then return end
+    local _, hands = vrHands(p)
+    local spots = {}
+    for _, hand in ipairs(hands) do table.insert(spots, hand:GetOrigin()) end
+    if #spots == 0 then table.insert(spots, p:EyePosition()) end
+    for e, rec in pairs(W.grenades) do
+        if not IsValidEntity(e) then
+            -- gone: it went off, unless it was never live (put away, say)
+            if (rec.armed or rec.thrown) and not rec.pocket then
+                send("gx", rec.id, rec.kind, f1(rec.pos.x), f1(rec.pos.y), f1(rec.pos.z))
+            end
+            W.grenades[e] = nil
+        else
+            local c = e:GetCenter()
+            local dt = now - rec.at
+            rec.pocket = pocketed(e)
+            if rec.pocket then
+                rec.thrown = nil
+            elseif not rec.thrown and dt > 0 and (c - rec.pos):Length() / dt > HK.THROW_SPEED then
+                local near = false
+                for _, at in ipairs(spots) do if (c - at):Length() < HK.THROW_REACH then near = true end end
+                if not near then rec.thrown = now end
+            end
+            if dt > 0 then rec.pos, rec.at = c, now end
+            if rec.thrown and now - rec.thrown > HK.THROWN_LIVE and not rec.armed then
+                W.grenades[e] = nil      -- a dud: it's just lying there
+            elseif (rec.armed or rec.thrown) and not rec.pocket then
+                local since = now - (rec.sent or -100)
+                local o = e:GetOrigin()
+                if since >= 0.5 or (since >= (propTiming()) and (o - rec.sentPos):Length() > 0.5) then
+                    local a = e:GetAngles()
+                    send("gn", rec.id, rec.kind, f1(o.x), f1(o.y), f1(o.z), f1(a.x), f1(a.y), f1(a.z))
+                    rec.sent, rec.sentPos = now, o
+                end
+            end
+        end
+    end
+end
+
+function HK.dropGhost(key)
+    local g = W.ghosts[key]
+    if not g then return end
+    W.ghosts[key] = nil
+    if g.fx then
+        pcall(function()
+            ParticleManager:DestroyParticle(g.fx, true)
+            ParticleManager:ReleaseParticleIndex(g.fx)
+        end)
+    end
+    if g.e and IsValidEntity(g.e) then g.e:Kill() end
+end
+
+function HK.grenadeMoved(from, id, kind, pos, ang)
+    local key = from .. ":" .. id
+    local g = W.ghosts[key]
+    if not g then
+        local count = 0
+        for _ in pairs(W.ghosts) do count = count + 1 end
+        if count >= HK.GHOST_MAX then return end
+        local def = HK.GRENADES[kind]
+        -- (named like the avatars' parts, so main.lua clears one left in a save, and nothing here syncs it)
+        local e = SpawnEntityFromTableSynchronous("prop_dynamic_override", { targetname = "amp_pp", model = def.model,
+            origin = string.format("%.2f %.2f %.2f", pos.x, pos.y, pos.z), solid = 0 })
+        if not e then return end
+        g = { e = e, snaps = {} }
+        local ok, fx = pcall(function() return ParticleManager:CreateParticle(def.glow, PATTACH_ABSORIGIN_FOLLOW, e) end)
+        if ok then g.fx = fx end
+        W.ghosts[key] = g
+    end
+    g.last = Time()
+    table.insert(g.snaps, { t = Time(), pos = pos, ang = ang })
+    if #g.snaps > 20 then table.remove(g.snaps, 1) end
+end
+
+function HK.grenadeGone(from, id, kind, pos)
+    HK.dropGhost(from .. ":" .. id)
+    local def = HK.GRENADES[kind]
+    local fx = ParticleManager:CreateParticle(def.boom, PATTACH_CUSTOMORIGIN, nil)
+    ParticleManager:SetParticleControl(fx, 0, pos)
+    ParticleManager:ReleaseParticleIndex(fx)
+    StartSoundEventFromPosition(def.snd, pos)
+end
+
+function HK.renderGrenades(now)
+    local _, interp = propTiming()
+    for key, g in pairs(W.ghosts) do
+        if not IsValidEntity(g.e) or now - g.last > HK.GHOST_TIMEOUT then
+            HK.dropGhost(key)
+        else
+            local pos, ang = W.sample(g.snaps, now - interp)
+            g.e:SetAbsOrigin(pos)
+            g.e:SetAngles(ang[1], ang[2], ang[3])
+        end
+    end
+end
+
+---------------------------------------------------------------------------------------------------
 -- enemies: the host's game decides. Every game keeps its own copy of each enemy (so it moves, shoots,
 -- talks and dies with the game's own animation and sound), but the copies follow the host's: where it
 -- is, who it's after, how much health it has and when it dies.
@@ -2147,6 +2298,8 @@ function W.Tick(now, p)
     end
     sendOwned(now)
     renderRemote(now)
+    HK.sendGrenades(now, p)
+    HK.renderGrenades(now)
     sendAnims(now)
     renderAnims(now)
     runUses(now)
@@ -2197,6 +2350,18 @@ function W.Receive(from, kind, a)
         if A.OnGunUpgrades then A.OnGunUpgrades(from, a) end
         return
     end
+    if kind == "gn" or kind == "gx" then
+        if debugging() and W.logStream("in", kind, tostring(from) .. ":" .. tostring(a[1])) then
+            dbg("in %d %s %s", from, kind, table.concat(a, " "))
+        end
+        local id, what, x, y, z = n(1), n(2), n(3), n(4), n(5)
+        if z and HK.GRENADES[what] and not W.journal then
+            local ang = n(8) and { n(6), n(7), n(8) } or nil
+            if kind == "gx" then HK.grenadeGone(from, id, what, Vector(x, y, z))
+            elseif ang then HK.grenadeMoved(from, id, what, Vector(x, y, z), ang) end
+        end
+        return
+    end
     local ref = a[1]
     if not ref then return end
     if debugging() and kind ~= "na" and W.logStream("in", kind, ref) then
@@ -2226,15 +2391,23 @@ function W.Receive(from, kind, a)
         if az then onPropMsg(from, ref, kind == "pr", x, y, z, ax, ay, az) end
     elseif kind == "pg" then
         local e = resolve(ref)
-        if e and e:GetClassname():sub(1, 5) == "item_" and not personalItem(e:GetClassname()) and not questItem(e) and not held(e) then
+        local class = e and e:GetClassname() or ""
+        if class:sub(1, 5) == "item_" and not personalItem(class) and not W.ownItem(class) and not questItem(e) and not held(e) then
             W.suppressItem[ref] = true
             W.props[e] = nil
-            e:Kill()
+            if class:sub(1, 15) == "item_item_crate" then
+                -- smashed over there: break ours too, so it drops our supplies instead of just vanishing
+                W.suppressBreak[e] = true
+                DoEntFireByInstanceHandle(e, "Break", "", 0, nil, nil)
+            else
+                e:Kill()
+            end
         end
     elseif kind == "bk" then
         local e = resolve(ref)
-        if e then
+        if e and not W.ownItem(e:GetClassname()) then
             W.suppressBreak[e] = true
+            if W.items[e] then W.suppressItem[W.items[e].ref] = true end   -- (a crate: not one we took)
             DoEntFireByInstanceHandle(e, "Break", "", 0, nil, nil)
         end
     elseif kind == "kd" then
@@ -2274,6 +2447,7 @@ function W.OnBreak(idx)
         W.suppressBreak[e] = nil
         return
     end
+    if W.ownItem(e:GetClassname()) then return end
     send("bk", refOf(e))
 end
 
@@ -2324,6 +2498,7 @@ W.RefOf, W.Resolve = refOf, resolve
 function W.OnPickup(idx)
     local e = EntIndexToHScript(idx)
     if e and IsValidEntity(e) then W.lastGrab = { e = e, t = Time() } end
+    HK.trackGrenade(e)
     if not e or not IsValidEntity(e) or not propClass(e) then return end
     local st = propState(e)
     if st.remote then releaseRemote(st) end
@@ -2382,6 +2557,7 @@ local function markHeld(e, how)
     end
     if how == HELD_HAND and active() then
         trackTaken(e)
+        HK.trackGrenade(e)
         -- a quest item (battery, keycard, vial...): the others get their own copy, put in front of them
         -- (what NoVR's use hook does for its players, which never runs in VR)
         if questItem(e) then
@@ -2401,7 +2577,7 @@ end
 -- Sent once: when we use it later, the same ref could match another copy lying where this one was.
 function HK.pocketTaken(e)
     local class = e:GetClassname()
-    if class:sub(1, 5) ~= "item_" or personalItem(class) or questItem(e) then return end
+    if class:sub(1, 5) ~= "item_" or personalItem(class) or W.ownItem(class) or questItem(e) then return end
     local it = W.items[e]
     if not it then
         it = { ref = refOf(e), pos = e:GetOrigin() }
@@ -2500,6 +2676,20 @@ local function onVrItemEvent(event, info)
             or nearestItem(info.item, info.item_name, FROM_HAND_OR_FREE, POCKET_FIND), HELD_POCKET)
     elseif event == "player_removed_item_from_itemholder" then
         markHeld(nearestItem(info.item, nil, FROM_POCKET, POCKET_FIND), HELD_HAND)
+    elseif event == "player_armed_grenade" then
+        -- it's in a hand (or just let go of): of our grenades, the one nearest a hand
+        local best, bestD = nil, POCKET_FIND
+        local p = Entities:GetLocalPlayer()
+        local _, hands = vrHands(p)
+        for _, g in ipairs(HK.GRENADES) do
+            local e = nearestItem(g.class, nil, FROM_HAND_OR_FREE, POCKET_FIND)
+            for _, hand in ipairs(e and hands or {}) do
+                local d = (e:GetCenter() - hand:GetOrigin()):Length()
+                if d < bestD then best, bestD = e, d end
+            end
+        end
+        if best then HK.trackGrenade(best, true) end
+        dbg("grenade armed: %s", best and best:GetClassname() or "none found near our hands")
     elseif event == "player_upgraded_weapon" then
         W.LogGun("upgraded")
     end
@@ -2550,7 +2740,7 @@ end
 -- (the station events are only logged: onVrItemEvent prints every event's fields when debugging)
 for _, event in ipairs({ "item_pickup", "item_released", "grabbity_glove_catch", "player_stored_item_in_itemholder",
     "player_removed_item_from_itemholder", "player_using_healthstation", "health_station_open",
-    "player_upgraded_weapon" }) do
+    "player_upgraded_weapon", "player_armed_grenade" }) do
     local id = ListenToGameEvent(event, function(info)
         if AMP and AMP.World and AMP.World.OnVrItemEvent then
             local ok, err = pcall(AMP.World.OnVrItemEvent, event, info)
