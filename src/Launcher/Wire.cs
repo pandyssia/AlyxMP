@@ -287,6 +287,12 @@ namespace AlyxMP
                     if (!int.TryParse(a[1], NumberStyles.None, Inv, out var gid) || gid < 1 || gid > 999 || (a[2] != "1" && a[2] != "2")) return null;
                     where = new[] { v[0], v[1], v[2] };
                     return s;
+                case "lp":      // lp <ref> 0|1|2 x y z: where their lift is
+                    if (a.Length != 6 || !m.Success || (a[2] != "0" && a[2] != "1" && a[2] != "2") || !Nums(a, 3, 3, out v)) return null;
+                    where = v;
+                    return s;
+                case "bg":      // bg <ref> 0|1: a barnacle caught them / let go
+                    return a.Length == 3 && m.Success && (a[2] == "0" || a[2] == "1") ? s : null;
                 case "gu":      // gu <weapon> -|(<part> <slot> x y z pitch yaw roll)...: the upgrades on their gun
                     if (a.Length < 3 || (a[1] != "1" && a[1] != "2")) return null;
                     if (a.Length == 3) return a[2] == "-" ? s : null;

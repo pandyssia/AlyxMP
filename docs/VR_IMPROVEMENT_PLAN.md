@@ -179,10 +179,11 @@ free, and wrist pockets must never be restored by script. What a script can read
 ### Phase 12: chapters and features known to break (M-L)
 1. **Jeff (distillery):** he hunts by sound, and the other player's noise doesn't exist in the host's world. Send
    the guest's noises to the host (`player_covered_mouth` too), or have him target the nearest avatar.
-2. **Barnacles:** show the grabbed player lifted (`player_grabbed_by_barnacle`), and let a shot in either world
-   free them.
-3. **Elevators and moving platforms:** sync the platform from whoever set it moving; send positions relative to
-   the platform so avatars don't jitter.
+2. **Barnacles:** *built:* the others are told who is caught (`bg`), and killing the barnacle in either world makes
+   the other's let go and die. Left: a busy barnacle's tongue still hangs free in the other world.
+3. **Elevators and moving platforms:** *built:* `HK.LIFTS`, from the map data. A lift doesn't leave without you; riders
+   are shown in your own cab (`lp`); held controls (the plant's hoist, the water tower's cranes) lose no presses.
+   Left: the distillery's lift (a scripted teleport, with Jeff), and the trains.
 4. **Grenades:** *built:* the other player's grenade is shown as a stand-in with no physics, and its
    explosion played without damage (`gn`/`gx`). Left: enemies' grenades, the shotgun's grenade launcher.
 5. **Hacking puzzles:** "<name> is hacking..." at the puzzle; keep it from being started twice.
@@ -230,6 +231,8 @@ free, and wrist pockets must never be restored by script. What a script can read
 | Push buttons | `func_physical_button` `OnIn`/`OnOut` hooked (69 connections in the campaign, 6 on `OnPressed`) and replayed as themselves | That `OnIn` fires in VR |
 | Pickups (phase 2) | Grabbed shared items tracked until they go; unknown refs stamp what's at their spot (second session's resin) | Other shared items in the next session |
 | Own supplies | `W.ownItem`: clips, resin, health pens, grenades and ammo bags send and accept no `pg`/`p`/`pr`/`pa`/`bk`; a smashed `item_item_crate` breaks the other's instead of deleting it | Both can take the same supplies; crates drop for both |
+| Lifts (phase 12.3) | A cab button pressed without us aboard is held; a teleport to them sends it. `lp` places riders in our cab | The names in `HK.LIFTS` match the game's at run time; nobody is left behind; riders stand on the floor; the cranes end up in the same place |
+| Barnacles (phase 12.2) | `bg`; `LetGo` before the kill | The right barnacle is named (log: `caught by a barnacle`); a shot from the other player frees the one caught |
 | Grenades (phase 12.4) | `gn`/`gx`: a grenade we armed or threw is streamed to a stand-in over there; when it's gone, the explosion's effect and sound play | The arming event fires and finds the right grenade; how it looks; whether a xen grenade that fizzles wrongly explodes over there |
 | Quest copies | A battery or keycard taken by one player is put in front of each other player. Never a health station canister, an item the player has had in hand, one they hold, or one fitted into something; a moved copy is woken | That it feels right |
 | Moved objects | Woken after placing so they don't hang; the host's audit gives up on an object after 3 tries in a row | No floating crates |
@@ -244,7 +247,7 @@ free, and wrist pockets must never be restored by script. What a script can read
 | Launcher | **Games on your network**, the teleport/stuck/save/checkpoint buttons, **Debug log**, **Save logs** (without the controller spam), no NoVR options, the fork's updater | Seen working (list, buttons, logs) |
 | Debug log | `-ampdebug`: every world message, VR item event, held mark, held trigger, station event, gun switch; streamed kinds at most once per object every 2 s (MEDIUM-6) | Seen working |
 | Frame budget | The heavy scans run at most one per frame | Frame times not measured |
-| Protocol | 6: older builds can't join | |
+| Protocol | 7: older builds can't join | |
 
 Still open from the December 2026 code review ([agent/REVIEW_2026-12.md](agent/REVIEW_2026-12.md)): backpack clip
 refs (MEDIUM-1), props left frozen after a reload (MEDIUM-2), world events lost during a guest's load (MEDIUM-4),
@@ -315,8 +318,8 @@ Finish a stage, play a chapter or two with it, then start the next.
 
 | Work | Progress |
 |---|---|
-| Phase 12.3: elevators and moving platforms | open |
-| Phase 12.1-12.2: Jeff, barnacles | open |
+| Phase 12.2-12.3: barnacles, lifts | built |
+| Phase 12.1: Jeff | open |
 | Phase 12.4: grenades | built |
 | Phase 12.5-12.7: hacking, cutscenes, intro | open |
 | Phase 4: VR interactions audit | push buttons built |

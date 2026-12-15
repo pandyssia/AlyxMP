@@ -16,7 +16,7 @@
 AMP = AMP or {}
 local A = AMP
 A.VERSION = "0.6.2"
-A.PROTO = 6
+A.PROTO = 7
 
 local MODEL_ALYX = "models/characters/alyx/alyx.vmdl"
 local RIG_MODEL = "models/alyxmp/avatar.vmdl"
@@ -1108,6 +1108,12 @@ local function updatePuppet(pp, now, dt)
     local rt = now - pp.off - (pp.interp or timing().interpMin)
     local pos, yaw, eyeh, flags, weapon, jumped, pitch = samplePuppet(pp, rt)
     eyeh = math.min(math.max(eyeh or STAND_EYE, 0), STAND_EYE + 36)
+    -- in a lift: placed in our cab the way they stand in theirs, and carried along with it
+    local shift, base
+    if A.World and A.World.Riding then shift, base = A.World.Riding(pp.id, now - (pp.interp or timing().interpMin)) end
+    if shift then pos = pos + shift end
+    if base and pp.liftBase and pp.renderPos then pp.renderPos = pp.renderPos + (base - pp.liftBase) end
+    pp.liftBase = base
     while #snaps > 3 and snaps[2].st < rt - 0.5 do table.remove(snaps, 1) end
 
     if bit(flags, 4) then  -- dead: they're about to reload, don't leave a statue behind
@@ -1769,6 +1775,7 @@ function A.DoTeleportNear(x, y, z, yaw)
     local p = Entities:GetLocalPlayer()
     if not p then return end
     local target = Vector(x, y, z)
+    if A.World and A.World.LiftSpot then target = A.World.LiftSpot(target) end
     local offsets = {
         Vector(56, 0, 0), Vector(-56, 0, 0), Vector(0, 56, 0), Vector(0, -56, 0),
         Vector(40, 40, 0), Vector(-40, 40, 0), Vector(40, -40, 0), Vector(-40, -40, 0),

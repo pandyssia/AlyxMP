@@ -52,6 +52,14 @@ switching on, **Go to them**, batteries, hacking puzzle unlocks, health stations
 - [ ] The other player arms and throws a grenade: do you see it in their hand and in the air, and see and hear it go
   off? Try a Xen grenade as well. It shouldn't hurt you, and your own grenades should stay where they are.
 - [ ] The other player drops or tosses a grenade without arming it: you should see nothing.
+
+**Lifts and barnacles**
+- [ ] Ride a lift together (the station's is the first): does it move for both, with the other player standing on the
+  floor rather than floating or sunk in?
+- [ ] One of you takes a lift alone: the other's should stay put, with a note, and still work when they get in.
+- [ ] Use **Go to them** on someone who took a lift without you: do you end up with them, not in the shaft?
+- [ ] The processing plant's hoist lift and the water tower's cranes: do they end up in the same place for both?
+- [ ] One of you gets caught by a barnacle: does the other see a note, and does shooting it free you?
 - [ ] Upgrade a pistol or shotgun: does the other player see the upgrade on your gun, in the right place?
 - [ ] Crates and barrels the other player moved: does anything hang in the air?
 - [ ] Glowing eyes on an avatar: whose, where, and roughly when?

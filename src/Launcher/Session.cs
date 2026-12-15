@@ -58,7 +58,7 @@ namespace AlyxMP
     /// </summary>
     sealed class Session : IDisposable
     {
-        public const int Proto = 6;
+        public const int Proto = 7;
         public const int DefaultPort = 27420;
         public const int MaxPlayers = 8;
         const string SyncSave = "amp_sync";
@@ -104,7 +104,7 @@ namespace AlyxMP
         {
             { "p", 2500 }, { "pr", 2500 }, { "pg", 3000 }, { "bk", 3000 }, { "us", 3000 }, { "ai", 3000 },
             { "io", 6000 }, { "kd", 6000 }, { "nd", 6000 }, { "sh", 8000 },
-            { "gn", 8000 }, { "gx", 8000 },
+            { "gn", 8000 }, { "gx", 8000 }, { "lp", 8000 }, { "bg", 3000 },
         };
         string zoneStatus = "-";
         string zoneGoSent;
@@ -527,7 +527,7 @@ namespace AlyxMP
         /// </summary>
         bool AllowedWorld(Player p, string kind)
         {
-            if (kind == "p" || kind == "pr" || kind == "ai" || kind == "gn")
+            if (kind == "p" || kind == "pr" || kind == "ai" || kind == "gn" || kind == "lp")
             {
                 // a LAN-mode host takes LAN-mode guests' faster object updates (world.lua: 30 a second for each
                 // moving object, against 15); the network can carry it

@@ -97,7 +97,7 @@ connection is dropped if more than 160 MB is queued for it.
 | 25 SaveRequest | C>H | a guest asks the host to save |
 | 26 Lan | H>C | **fork:** `1`/`0`, the host's LAN mode; a guest on Auto follows it (sent on join and on every change) |
 
-- `Session.Proto` must equal Lua `A.PROTO` (**fork:** 6; 6 added `gn`/`gx`; 5: `tg` gained a field, `Msg.Lan`, the trigger rules
+- `Session.Proto` must equal Lua `A.PROTO` (**fork:** 7; 7 added `lp`/`bg`; 6 `gn`/`gx`; 5: `tg` gained a field, `Msg.Lan`, the trigger rules
   below); `hello` reports a mismatch.
 - `MaxPlayers` = 8. `DefaultPort` = 27420. Host is player id 1.
 - `PlayerState` wire: `map time x y z yaw pitch eyeh flags weapon`. Flags: 1 = VR, 4 = dead, 16 = reloading
@@ -140,7 +140,8 @@ fired (**fork:** `p` the player walked in, `o` something they carried or threw s
 progress · `nh`/`np`/`ne` host enemy health/position/target · `nd` guest damage to an enemy · `sh` shot tracer ·
 `na` host audit of living enemies · `pa` host resting position of moved props · `J <msg>` journal catch-up ·
 **fork:** `gu` the upgrades on the gun in a VR hand (below) · `gn id kind x y z p y r` their live grenade ·
-`gx id kind x y z` it went off.
+`gx id kind x y z` it went off · `lp ref 0|1|2 x y z` where their lift is (1 aboard, 0 not any more, 2 it stopped) ·
+`bg ref 1|0` a barnacle caught them / let go.
 
 **Ownership.** Whoever's game moves a prop simulates it and streams it at 15 Hz (30 in LAN mode; markers
 30 Hz); the others call `DisableMotion()` and follow it, shown 120 ms behind (90 in LAN mode). **fork:** never
@@ -247,6 +248,20 @@ class (`HELD_FIND` 72, `POCKET_FIND` 140).
   streaming (`pr`).
 - **fork (review HIGH-2):** pocketing a shared item (not supplies, `W.ownItem`) sends `pg` at once (`HK.pocketTaken`), once: its later use
   sends nothing (`W.suppressItem`), since the same ref could match another copy lying where it was.
+
+**fork: lifts.** Each world moves its own; the level's logic runs from the replayed buttons (`io`). `HK.LIFTS` (per map,
+from the map data) names each `func_tracktrain`, the trigger that attaches a player to it (`aboard`), the buttons
+inside the cab (`cab`) and the controls worked by holding (`hold`, or `lever` by position). `HK.leftBehind` holds a cab
+button back when we aren't aboard ours (`W.liftWaits`, with a note); pressing it ourselves clears that, and
+`HK.sendLifts` (from `W.FirePendingTriggers`, after a teleport to a player) replays it. Held controls skip
+`IO_DUPLICATE`. Riders send `lp` (moving: at the prop rate; standing: every `LIFT_BEAT` 1 s); main.lua `updatePuppet`
+asks `W.Riding` for the shift between the two cabs, used within `LIFT_SAME` 48 or when we're aboard too. "Go to them"
+aims for our own cab when they're in theirs (`W.LiftSpot`). A crane that stopped 2-32 units from its operator's is
+put right (`LIFT_FIX`); the plant's lift is carried by an animated model, so it's only logged.
+
+**fork: barnacles.** `player_grabbed_by_barnacle` doesn't name one: `HK.barnacleEvent` takes the living one nearest
+straight above us and sends `bg`. If it's already dead in the other world, that world answers with `kd`. `onKilled`
+fires `LetGo` on a barnacle before killing it.
 
 **fork: grenades.** `HK.GRENADES` (kind 1 frag, 2 xen; model, glow, explosion effect and sound). `HK.trackGrenade`
 notes each one we've had in hand (`markHeld`, `W.OnPickup`); it's live once `player_armed_grenade` fires (the one

@@ -93,7 +93,7 @@ Unused events relevant to the plan, with their fields:
 | `player_teleport_finish` | userid, positionX/Y/Z, map_name |
 | `player_gestured` | userid, item |
 | `player_covered_mouth`, `close_to_blindzombie` | userid (Jeff chapter) |
-| `player_grabbed_by_barnacle` / `player_released_by_barnacle` | userid |
+| `player_grabbed_by_barnacle` / `player_released_by_barnacle` | userid (not which barnacle; `npc_barnacle` has a `LetGo` input in server.dll) |
 | `player_grabbed_ladder`, `player_continuous_mantle_finish`, `player_continuous_jump_finish` | userid |
 | `player_looking_at_wristhud` | userid (possible trigger for a VR wrist menu) |
 | `primary_hand_changed` | is_primary_left |

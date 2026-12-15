@@ -35,6 +35,8 @@ without a headset through HLA NoVR; this fork drops that option and fixes what g
 - **Everyone collects their own supplies.** Ammo, resin, health pens and grenades are separate for each player: what
   your partner picks up stays in your world for you to take too. Supply crates break for both of you.
 - **You see each other's grenades.** They fly and explode in your world too, without hurting you.
+- **Lifts wait for you.** If your partner takes a lift while you're outside it, yours stays where it is until you ride.
+- **Barnacle rescues.** You're told when a barnacle catches your partner, and killing it frees them.
 - **Quest items in VR.** When one player picks up a battery or keycard, everyone else gets their own copy in front
   of them. Health stations work for each player with their own bug canister.
 - **Push buttons** pressed by one player open things for everyone; story triggers the level creates later on sync

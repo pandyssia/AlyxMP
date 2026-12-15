@@ -28,6 +28,8 @@
 --   gu  weapon (part x y z pitch yaw roll)...  the upgrades on the gun in the sender's hand, for their avatar's gun
 --   gn  id kind x y z pitch yaw roll  the sender's live grenade - show a stand-in there
 --   gx  id kind x y z             it went off there - play the explosion (no damage)
+--   lp  ref 0|1|2 x y z         the sender's lift is here: 1 they're aboard, 0 not any more, 2 it stopped there
+--   bg  ref 1|0                 a barnacle caught the sender / let go
 --   na  seq part parts ref|x,y,z ...  host: the enemies alive in its world, every few seconds (in parts);
 --                                  the others remove what the host no longer has and pair up the rest
 --   pa  ref x y z pitch yaw roll   host: where a moved object rests in its world (a few every few seconds);
@@ -140,7 +142,7 @@ W.Debug = dbg
 -- Streamed updates (an object's or enemy's position, many a second each) would flood the debug log (written
 -- to disk with -condebug, and forwarded to the launcher line by line) and change the frame times it's there
 -- to diagnose: each object's stream is logged at most once every couple of seconds. One-off events always are.
-W.LOG_STREAMS = { gn = true, p = true, pr = true, np = true, ai = true, nh = true }
+W.LOG_STREAMS = { gn = true, lp = true, p = true, pr = true, np = true, ai = true, nh = true }
 W.LOG_EVERY = 2
 W.logged = {}
 function W.logStream(dir, kind, ref)
@@ -952,9 +954,12 @@ local function onLocalOutput(output, self, args)
     -- Their outputs attach "!activator" to lifts and sockets, teleport them, or close doors, so firing ours
     -- because someone else is there would do it to us wherever we are. (Hooked in saves already, so filtered here.)
     if TRIGGERS[self:GetClassname()] then return end
-    if W.onPlayersGear(self) then return end
+    local _, control = W.liftControl(self)
+    local hold = control == "hold"       -- (a hoist's control box is in the hand: not the player's gear)
+    if not hold and W.onPlayersGear(self) then return end
     if not localCause(self, args, p) then return end
-    W.ioQuiet[id] = now + (self:GetClassname() == "trigger_multiple" and TRIGGER_REPEAT or 0.25)
+    W.ioQuiet[id] = now + (hold and 0.02 or self:GetClassname() == "trigger_multiple" and TRIGGER_REPEAT or 0.25)
+    if control then W.liftWorked(self) end
     send("io", ref, output)
 end
 
@@ -1347,6 +1352,7 @@ end
 function W.FirePendingTriggers(why)
     local p = Entities:GetLocalPlayer()
     if not p then return end
+    HK.sendLifts(why)
     for _, it in ipairs(HK.pendingInOrder()) do
         W.pendingTg[it.ref] = nil
         if IsValidEntity(it.pend.t) then
@@ -1356,7 +1362,298 @@ function W.FirePendingTriggers(why)
     end
 end
 
-local function onOutput(ref, output)
+---------------------------------------------------------------------------------------------------
+-- fork: lifts. Each world moves its own lift: the buttons, levers and triggers that drive it are replayed
+-- (io), and the level's own logic does the rest. What that alone gets wrong:
+--   * a button inside the cab, replayed for a player who isn't in theirs, sends their lift off without them,
+--     often for good (it goes one way, once). Theirs stays where it is instead, working, for them to ride;
+--     if they're brought to the others by teleport, it's sent after all (what waits at the top needs it).
+--   * the two cabs are never at quite the same height, so whoever rides one is shown sunk into the floor of
+--     the other: riders say where their lift is (lp), and are shown the same way above ours.
+--   * a control held down to move (a hoist's up / down, a crane's lever) is worked in quick short presses:
+--     the checks that drop repeated outputs would lose some of them, and the two lifts drift apart.
+--   lp  ref how x y z     our lift is here: how 1 = we're aboard, 2 = we worked it and it has stopped
+-- From the map data (devtools/ents.py). aboard: the trigger that attaches a player to the lift. cab: buttons
+-- inside it. hold: controls worked by holding. (The intro's and the distillery's lifts are fakes that teleport
+-- whoever stands in them, and look after themselves; the tanker yard's starts when you step in.)
+HK.LIFTS = {
+    a3_station_street = { { lift = "2_8127_elev_base_ent", aboard = "2_8127_elev_trigger_player_inside",
+        cab = { "2_8127_elev_button_floor_1", "2_8127_elev_button_floor_2" } } },
+    a3_hotel_underground_pit = { { lift = "2_203_elev_base_ent", aboard = "2_203_elev_trigger_player_inside",
+        cab = { "2_203_elev_button_elevator" } } },
+    a3_hotel_street = { { lift = "elev_base_ent", aboard = "trigger_player_on_elev_2", cab = { "elev_button_elevator" } } },
+    a3_c17_processing_plant = { { lift = "1517_3301_lift_tracktrain_mover", aboard = "1517_3301_lift_trigger_player_inside",
+        hold = { "lift_button_up", "lift_button_down" } } },
+    a4_c17_parking_garage = { { lift = "@elev_base_ent", aboard = "trigger_parent_player_to_elevator",
+        cab = { "18918_5316_button_center_pusher" } } },
+    a4_c17_tanker_yard = { { lift = "@elevator_train", aboard = "elev_trigger_player_inside" } },
+    -- (the cranes' levers have no name: where they stand)
+    a4_c17_water_tower = { { lift = "mover_crane_3", hold = { "lift_button_up", "lift_button_down" } },
+        { lift = "mover_crane_1", lever = { 2638, 5881, -31 } }, { lift = "mover_crane_2", lever = { 2638, 5874, -31 } } },
+}
+HK.LIFT_SAME = 48             -- cabs closer than this count as at the same place for a rider (or we're in ours too)
+HK.LIFT_BEAT = 1              -- a rider whose lift stands still says so this often
+HK.LIFT_SILENT = 3            -- no word for this long: not riding any more
+HK.LIFT_FIX = { 2, 32 }       -- a crane that stopped this far from theirs is put where theirs is
+HK.HOLD_ECHO = 0.2            -- a replayed held control: our own hook's echo
+W.riders = {}                 -- player -> { l, snaps, last }: aboard a lift in their world
+W.liftWaits = {}              -- lift -> { name, from, outs }: a cab button they pressed without us aboard
+
+function HK.bare(e) return (e:GetName():gsub("^%[PR#%]", "")) end
+
+-- this level's lifts: { def, e, trig }. Found once, again when one is gone.
+function HK.lifts()
+    local map = GetMapName()
+    local defs = HK.LIFTS[map]
+    if not defs then return {} end
+    local l = W.liftList
+    if l and l.map == map then
+        local good = #l == #defs
+        for _, it in ipairs(l) do if not IsValidEntity(it.e) then good = false end end
+        if good or Time() < l.again then return l end
+    end
+    l = { map = map, again = Time() + 5 }
+    for _, def in ipairs(defs) do
+        local it
+        for _, e in ipairs(Entities:FindAllByClassname("func_tracktrain")) do
+            if HK.bare(e) == def.lift then it = { def = def, e = e } end
+        end
+        if it and def.aboard then
+            -- (the garage has two triggers of that name: the one at the lift)
+            local best
+            for _, t in ipairs(Entities:FindAllByClassname("trigger_multiple")) do
+                if HK.bare(t) == def.aboard then
+                    local d = (t:GetOrigin() - it.e:GetOrigin()):Length()
+                    if not best or d < best then best, it.trig = d, t end
+                end
+            end
+        end
+        if it then l[#l + 1] = it end
+    end
+    -- (in the log: whether the names in the map data are the ones the game uses)
+    local found = {}
+    for _, it in ipairs(l) do found[#found + 1] = it.def.lift .. (it.def.aboard and not it.trig and " (no trigger)" or "") end
+    local line = string.format("lifts here: %d of %d found: %s", #l, #defs, table.concat(found, ", "))
+    if line ~= W.liftLine then
+        W.liftLine = line
+        dbg("%s", line)
+    end
+    W.liftList = l
+    return l
+end
+
+function HK.aboard(it, p)
+    return it.trig ~= nil and IsValidEntity(it.trig) and nearTrigger(it.trig, p)
+end
+
+-- the lift a control works: it, "cab" | "hold" (nil: none)
+function W.liftControl(e)
+    local lifts = HK.lifts()
+    if #lifts == 0 then return nil end
+    local class = e:GetClassname()
+    local name = HK.bare(e)
+    for _, it in ipairs(lifts) do
+        for _, b in ipairs(it.def.cab or {}) do
+            if name == b or name == b .. "_handpose" then return it, "cab" end
+        end
+        for _, b in ipairs(it.def.hold or {}) do if name == b then return it, "hold" end end
+        local v = it.def.lever
+        if v and class == "prop_animinteractable" then
+            -- (two levers 7 units apart)
+            local o = e:GetOrigin()
+            if math.abs(o.x - v[1]) < 3 and math.abs(o.y - v[2]) < 3 and math.abs(o.z - v[3]) < 3 then return it, "hold" end
+        end
+    end
+    return nil
+end
+
+-- we worked a control ourselves
+function W.liftWorked(e)
+    local it = W.liftControl(e)
+    if not it then return end
+    it.mine = true
+    it.fix = nil
+    W.liftWaits[it.e] = nil
+end
+
+-- another player pressed a button in their cab: if we aren't in ours, it doesn't leave without us
+function HK.leftBehind(from, e, ref, output)
+    local it, kind = W.liftControl(e)
+    if not it then return false end
+    it.mine = nil
+    if kind ~= "cab" or W.journal or W.liftSend then return false end
+    local p = Entities:GetLocalPlayer()
+    if not p or not it.trig or not IsValidEntity(it.trig) or HK.aboard(it, p) then return false end
+    if e:GetClassname() == "prop_handpose" then return true end      -- (it only presses the button, which comes by itself)
+    local wait = W.liftWaits[it.e]
+    if not wait or wait.ref ~= ref then
+        wait = { ref = ref, from = from, outs = {} }
+        W.liftWaits[it.e] = wait
+    end
+    wait.outs[output] = true      -- (which ones fired: OnPressed, OnIn...)
+    dbg("lift %s: %d left without us, ours stays (%s %s)", it.def.lift, from, ref, output)
+    if Time() >= (it.nextNote or 0) then
+        it.nextNote = Time() + 10
+        A.Note(W.playerName(from) .. " took the lift. Yours is still here: ride it when you're ready.")
+    end
+    return true
+end
+
+function W.playerName(id)
+    local pp = A.puppets and A.puppets[id]
+    return (pp and pp.name or ("Player" .. tostring(id))):gsub("_", " ")
+end
+
+function HK.tickLifts(now, p)
+    for _, it in ipairs(HK.lifts()) do
+        local o = it.e:GetOrigin()
+        if not it.at or (o - it.at):Length() > 0.05 then it.movedAt = now end
+        it.at = o
+        local still = now - (it.movedAt or now) > 0.5
+        local aboard = HK.aboard(it, p)
+        if aboard then
+            local since = now - (it.sentAt or -100)
+            if since >= HK.LIFT_BEAT or (since >= (propTiming()) and (o - it.sentPos):Length() > 0.2) then
+                send("lp", refOf(it.e), 1, f1(o.x), f1(o.y), f1(o.z))
+                it.sentAt, it.sentPos = now, o
+            end
+        elseif it.sentAt then
+            it.sentAt = nil
+            send("lp", refOf(it.e), 0, f1(o.x), f1(o.y), f1(o.z))
+        end
+        if it.mine and it.def.hold or it.mine and it.def.lever then
+            if not still then
+                it.worked = true
+            elseif it.worked then
+                it.worked = nil
+                send("lp", refOf(it.e), 2, f1(o.x), f1(o.y), f1(o.z))
+            end
+        end
+        -- theirs stopped a little away from ours: put it right once ours has stopped too
+        if it.fix and still then
+            local d = (it.fix - o):Length()
+            dbg("lift %s stopped %.1f from theirs", it.def.lift, d)
+            -- (one carried by a moving model isn't ours to place)
+            if d >= HK.LIFT_FIX[1] and d <= HK.LIFT_FIX[2] and not it.e:GetMoveParent() and not aboard then
+                it.e:SetAbsOrigin(it.fix)
+            end
+            it.fix = nil
+        end
+    end
+end
+
+function HK.liftHeard(from, ref, how, pos)
+    local e = resolve(ref)
+    if not e then return end
+    for _, it in ipairs(HK.lifts()) do
+        if it.e == e then
+            if how == 2 then
+                if not it.mine then it.fix = pos end
+            elseif how == 1 then
+                local r = W.riders[from]
+                if not r or r.it.e ~= e then
+                    r = { it = it, snaps = {} }
+                    W.riders[from] = r
+                end
+                r.last = Time()
+                table.insert(r.snaps, { t = r.last, pos = pos, ang = { 0, 0, 0 } })
+                if #r.snaps > 20 then table.remove(r.snaps, 1) end
+            else
+                W.riders[from] = nil
+            end
+        end
+    end
+end
+
+-- for main.lua: a player riding a lift, shown at the time rt: how far to move them so they stand in our cab as
+-- they do in theirs, and where our cab is. nil: not riding, or our lift is somewhere else altogether.
+function W.Riding(from, rt)
+    local r = W.riders[from]
+    if not r then return nil end
+    if Time() - r.last > HK.LIFT_SILENT or not IsValidEntity(r.it.e) then
+        W.riders[from] = nil
+        return nil
+    end
+    local base = r.it.e:GetOrigin()
+    local shift = base - (W.sample(r.snaps, rt))
+    if shift:Length() > HK.LIFT_SAME then
+        local p = Entities:GetLocalPlayer()
+        if not p or not HK.aboard(r.it, p) then return nil end
+    end
+    return shift, base
+end
+
+-- For "Go to them": someone at this spot is in their lift, which isn't where ours is. Beside them there's only our
+-- empty shaft: go to the same place in our own cab (the button they pressed is replayed then, and it follows).
+function W.LiftSpot(pos)
+    for from, r in pairs(W.riders) do
+        if Time() - r.last <= HK.LIFT_SILENT and IsValidEntity(r.it.e) and #r.snaps > 0 then
+            local theirs = r.snaps[#r.snaps].pos
+            local pp = A.puppets and A.puppets[from]
+            local last = pp and pp.snaps[#pp.snaps]
+            if last and (last.pos - pos):Length() < 100 then
+                return pos + (r.it.e:GetOrigin() - theirs)
+            end
+        end
+    end
+    return pos
+end
+
+---------------------------------------------------------------------------------------------------
+-- fork: barnacles. Damage and deaths already go both ways (nd, nh, kd), so shooting one that holds another
+-- player, in your own world, kills theirs. The others are told who is caught, and where.
+--   bg  ref 1|0     a barnacle caught us here / let go
+-- The event doesn't name it: the living one closest to straight above us.
+HK.BARNACLE_REACH = 160       -- sideways
+W.caught = {}                 -- player -> the barnacle (ours) that holds them in their world
+
+function HK.barnacleEvent(grabbed)
+    local p = Entities:GetLocalPlayer()
+    if not p then return end
+    if not grabbed then
+        if W.myBarnacle then send("bg", W.myBarnacle.ref, 0) end
+        W.myBarnacle = nil
+        return
+    end
+    local at = p:GetOrigin()
+    local best, bestD = nil, HK.BARNACLE_REACH
+    for _, e in ipairs(Entities:FindAllByClassname("npc_barnacle")) do
+        local o = e:GetOrigin()
+        local d = math.sqrt((o.x - at.x) ^ 2 + (o.y - at.y) ^ 2)
+        if d < bestD and o.z > at.z and e:IsAlive() then best, bestD = e, d end
+    end
+    dbg("caught by a barnacle: %s", best and refOf(best) or "none found above us")
+    if not best then return end
+    W.myBarnacle = { e = best, ref = refOf(best) }
+    send("bg", W.myBarnacle.ref, 1)
+end
+
+-- the release event may not come when it's killed from outside
+function HK.tickBarnacle()
+    local b = W.myBarnacle
+    if b and (not IsValidEntity(b.e) or not b.e:IsAlive()) then HK.barnacleEvent(false) end
+end
+
+function HK.barnacleHeard(from, ref, held)
+    if not held then
+        if W.caught[from] then A.Note(W.playerName(from) .. " is free.") end
+        W.caught[from] = nil
+        return
+    end
+    local e = resolve(ref, NPC_TOLERANCE)
+    if e and e:GetClassname() ~= "npc_barnacle" then return end
+    if e and not e:IsAlive() then
+        -- ours is dead already, so there's nothing here to shoot: theirs should be too
+        local o = e:GetOrigin()
+        dbg("barnacle %s holds %d but is dead here: killing theirs", ref, from)
+        send("kd", ref, f1(o.x), f1(o.y), f1(o.z))
+        return
+    end
+    W.caught[from] = true
+    A.Note(W.playerName(from) .. " is caught by a barnacle! Shoot it to free them.")
+end
+
+local function onOutput(ref, output, from)
     local e = resolve(ref)
     if not e then return end
     local class = e:GetClassname()
@@ -1374,11 +1671,14 @@ local function onOutput(ref, output)
         dbg("not closing %s %s: only our own level shuts doors on us", class, ref)
         return
     end
+    if HK.leftBehind(from, e, ref, output) then return end
     local id = ref .. " " .. output
     local now = Time()
-    if not W.journal and now - (W.ioSeen[id] or -100) < IO_DUPLICATE then return end  -- already happened here
+    local _, control = W.liftControl(e)
+    local hold = control == "hold"       -- (worked in quick short presses: every one counts)
+    if not W.journal and not hold and now - (W.ioSeen[id] or -100) < IO_DUPLICATE then return end  -- already happened here
     W.ioSeen[id] = now
-    W.ioQuiet[id] = now + IO_ECHO
+    W.ioQuiet[id] = now + (hold and HK.HOLD_ECHO or IO_ECHO)
     local p = Entities:GetLocalPlayer()
     if class == "prop_animinteractable" and output:sub(1, 12) == "OnCompletion" and not W.journal then settleAnim(e) end
     local input = IO_INPUTS[class] and IO_INPUTS[class][output]
@@ -2283,6 +2583,8 @@ local function onKilled(ref, near)
         return
     end
     if e:GetHealth() <= 0 then return end
+    -- (it may be holding a player: let go first, so nobody is left hanging)
+    if e:GetClassname() == "npc_barnacle" then DoEntFireByInstanceHandle(e, "LetGo", "", 0, nil, nil) end
     DoEntFireByInstanceHandle(e, "SetHealth", "0", 0, nil, nil)
     -- some enemies ignore SetHealth 0 (scripted states); remove those
     if A.core then A.core:SetThink(function()
@@ -2351,6 +2653,8 @@ function W.Tick(now, p)
     renderRemote(now)
     HK.sendGrenades(now, p)
     HK.renderGrenades(now)
+    HK.tickLifts(now, p)
+    HK.tickBarnacle()
     sendAnims(now)
     renderAnims(now)
     runUses(now)
@@ -2466,12 +2770,16 @@ function W.Receive(from, kind, a)
             if W.items[e] then W.suppressItem[W.items[e].ref] = true end   -- (a crate: not one we took)
             DoEntFireByInstanceHandle(e, "Break", "", 0, nil, nil)
         end
+    elseif kind == "lp" then
+        if n(5) then HK.liftHeard(from, ref, n(2), Vector(n(3), n(4), n(5))) end
+    elseif kind == "bg" then
+        if n(2) then HK.barnacleHeard(from, ref, n(2) == 1) end
     elseif kind == "kd" then
         onKilled(ref, n(4) and Vector(n(2), n(3), n(4)) or nil)
     elseif kind == "tg" then
         onTrigger(ref, from, a[2])
     elseif kind == "io" then
-        if a[2] then onOutput(ref, a[2]) end
+        if a[2] then onOutput(ref, a[2], from) end
     elseif kind == "ai" then
         if n(2) then onAnimMsg(from, ref, n(2), n(3)) end
     elseif kind == "us" then
@@ -2492,6 +2800,17 @@ function W.Receive(from, kind, a)
         if n(2) and not isHost() then onNpcEnemy(ref, n(2)) end
     elseif kind == "pa" then
         if n(7) then onPropAudit(ref, Vector(n(2), n(3), n(4)), n(5), n(6), n(7)) end
+    end
+end
+
+-- brought to the others: the lifts they took without us go now
+function HK.sendLifts(why)
+    for lift, wait in pairs(W.liftWaits) do
+        W.liftWaits[lift] = nil
+        dbg("lift: sending ours (%s)", why)
+        W.liftSend = true
+        for output in pairs(wait.outs) do pcall(onOutput, wait.ref, output, wait.from) end
+        W.liftSend = false
     end
 end
 
@@ -2746,6 +3065,8 @@ local function onVrItemEvent(event, info)
         end
         if best then HK.trackGrenade(best, true) end
         dbg("grenade armed: %s", best and best:GetClassname() or "none found near our hands")
+    elseif event == "player_grabbed_by_barnacle" or event == "player_released_by_barnacle" then
+        if active() then HK.barnacleEvent(event == "player_grabbed_by_barnacle") end
     elseif event == "player_upgraded_weapon" then
         W.LogGun("upgraded")
     end
@@ -2796,7 +3117,8 @@ end
 -- (the station events are only logged: onVrItemEvent prints every event's fields when debugging)
 for _, event in ipairs({ "item_pickup", "item_released", "grabbity_glove_catch", "player_stored_item_in_itemholder",
     "player_removed_item_from_itemholder", "player_using_healthstation", "health_station_open",
-    "player_upgraded_weapon", "player_armed_grenade" }) do
+    "player_upgraded_weapon", "player_armed_grenade", "player_grabbed_by_barnacle",
+    "player_released_by_barnacle" }) do
     local id = ListenToGameEvent(event, function(info)
         if AMP and AMP.World and AMP.World.OnVrItemEvent then
             local ok, err = pcall(AMP.World.OnVrItemEvent, event, info)

@@ -50,7 +50,7 @@ def test_both_games_load_and_say_hello():
         assert g.errors() == []
         assert g.is_ready()
         hello = [l for l in g.amp_lines("hello")]
-        assert hello and hello[0].split()[1] == "6"            # A.PROTO
+        assert hello and hello[0].split()[1] == "7"            # A.PROTO
         assert hello[0].split()[4] == "1"                      # VR
         assert g.amp_lines("ready") == ["ready a2_quarantine_entrance"]
         assert g.lua.eval("AMP.cfg.mp") == "1"
@@ -1432,3 +1432,194 @@ def test_a_smashed_crate_is_broken_once_when_both_messages_come():
     assert not s.guest.valid(s.guest.e("box"))
     assert s.sent(src=2, kind="bk") == [] and s.sent(src=2, kind="pg") == []
     assert s.errors() == {}
+
+
+# ---- lifts (names and places from the map data) ------------------------------------------------------
+STATION = "a3_station_street"
+
+
+def station(host=(851, 1928, -200), guest=(851, 1928, -200)):
+    """The station's lift: cab at the bottom, its two buttons inside, one call button beside the shaft."""
+    sc = Scenario(STATION)
+    pre = "[PR#]2_8127_elev_"
+    sc.add("func_tracktrain", key="lift", name=pre + "base_ent", origin=(848, 1928, -200))
+    sc.add("trigger_multiple", key="in", name=pre + "trigger_player_inside", origin=(851, 1928, -132),
+           mins="-48 -48 -64", maxs="48 48 48")
+    sc.add("func_physical_button", key="up", name=pre + "button_floor_2", origin=(891, 1889, -146))
+    sc.add("func_physical_button", key="down", name=pre + "button_floor_1", origin=(891, 1889, -152))
+    sc.add("func_physical_button", key="call", name=pre + "button_floor_2_call", origin=(906, 1884, 112))
+    sc.place_player("host", host).place_player("guest", guest)
+    s = Session(sc)
+    for g in (s.host, s.guest):
+        for k in ("in", "up", "down"):
+            g.parent(g.e(k), g.e("lift"))
+        for k in ("up", "call"):
+            g.record_output(g.e(k), "OnPressed")
+    s.run(1.0)
+    return s
+
+
+def lift_to(game, z):
+    """(the fake engine doesn't move children with their parent)"""
+    game.set_origin(game.e("lift"), (848, 1928, z))
+    game.set_origin(game.e("in"), (851, 1928, z + 68))
+
+
+def pressed(game, key):
+    return len(game.outputs_fired(game.e(key), "OnPressed"))
+
+
+def test_a_lift_goes_for_both_when_both_are_aboard():
+    s = station()
+    s.host.fire_output(s.host.e("up"), "OnPressed")
+    s.run(0.5)
+    assert pressed(s.guest, "up") == 1
+    assert s.errors() == {}
+
+
+def test_a_lift_does_not_leave_without_us():
+    s = station(guest=(600, 1928, -200))
+    s.host.fire_output(s.host.e("up"), "OnPressed")
+    s.run(0.5)
+    assert pressed(s.guest, "up") == 0
+    s.guest.teleport_player((851, 1928, -200))             # we step in and press it ourselves: it's ours to ride
+    s.run(0.5)
+    s.guest.fire_output(s.guest.e("up"), "OnPressed")
+    s.run(0.5)
+    assert pressed(s.guest, "up") == 1
+    assert s.errors() == {}
+
+
+def test_a_lift_called_from_outside_comes_for_everyone():
+    s = station(host=(906, 1850, 64), guest=(600, 1928, -200))
+    s.host.fire_output(s.host.e("call"), "OnPressed")
+    s.run(0.5)
+    assert pressed(s.guest, "call") == 1
+
+
+def test_going_to_them_sends_the_lift_they_took():
+    s = station(guest=(600, 1928, -200))
+    s.host.fire_output(s.host.e("up"), "OnPressed")
+    s.run(0.5)
+    assert pressed(s.guest, "up") == 0
+    s.guest.A.TeleportNear(600, 1800, 64)
+    s.run(1.0)
+    assert pressed(s.guest, "up") == 1
+    assert s.errors() == {}
+
+
+def test_going_to_someone_up_in_their_lift_lands_in_our_own_cab():
+    s = station(guest=(600, 1928, -200))
+    lift_to(s.host, 64)   # theirs is up, with them in it
+    s.host.teleport_player((851, 1928, 64))
+    s.run(1.0)
+    s.guest.A.TeleportNear(851, 1928, 64)
+    s.run(1.0)
+    x, y, z = s.guest.origin(s.guest.player)
+    assert abs(x - 851) < 60 and abs(y - 1928) < 60 and abs(z + 200) < 10
+    assert s.errors() == {}
+
+
+def test_a_rider_is_shown_standing_in_our_cab():
+    """Their lift is 20 units ahead of ours: the avatar stands on our floor, not 20 above it."""
+    s = station()
+    for i in range(60):
+        z = -200 + i
+        lift_to(s.host, z)
+        s.host.teleport_player((851, 1928, z))
+        lift_to(s.guest, z - 20)
+        s.step()
+        if i > 40:
+            pp = s.guest.A.puppets[1]
+            assert abs(pp.renderPos.z - (z - 20)) < 4
+    assert s.errors() == {}
+
+
+def test_a_rider_whose_lift_left_is_shown_where_they_are():
+    s = station(guest=(600, 1928, -200))
+    lift_to(s.host, 64)
+    s.host.teleport_player((851, 1928, 64))
+    s.run(1.5)
+    assert abs(s.guest.A.puppets[1].renderPos.z - 64) < 4
+
+
+def test_quick_presses_of_a_held_lift_control_all_arrive():
+    sc = Scenario("a4_c17_water_tower")
+    sc.add("func_tracktrain", key="crane", name="[PR#]mover_crane_3", origin=(2432, 5840, 128))
+    sc.add("func_physical_button", key="up", name="[PR#]lift_button_up", origin=(2714, 5930, -26))
+    sc.place_player("host", (2700, 5900, -60)).place_player("guest", (2700, 5960, -60))
+    s = Session(sc)
+    for o in ("OnIn", "OnOut"):
+        s.guest.record_output(s.guest.e("up"), o)
+    s.run(1.0)
+    for _ in range(4):
+        s.host.fire_output(s.host.e("up"), "OnIn")
+        s.run(0.25)
+        s.host.fire_output(s.host.e("up"), "OnOut")
+        s.run(0.25)
+    assert len(s.guest.outputs_fired(s.guest.e("up"), "OnIn")) == 4
+    assert len(s.guest.outputs_fired(s.guest.e("up"), "OnOut")) == 4
+    assert s.sent(src=2, kind="io") == []                  # no echo
+    # it stopped a little away from theirs: ours is put where theirs is
+    for i in range(1, 11):
+        s.host.set_origin(s.host.e("crane"), (2432, 5840, 128 + 5 * i))
+        s.guest.set_origin(s.guest.e("crane"), (2432, 5840, 128 + 4.4 * i))
+        s.step()
+    s.run(2.0)
+    assert abs(s.guest.origin(s.guest.e("crane"))[2] - 178) < 0.2
+    assert s.errors() == {}
+
+
+# ---- barnacles ---------------------------------------------------------------------------------------
+def barnacle_session():
+    sc = Scenario().add("npc_barnacle", key="b", origin=(480, 0, 200), health=35)
+    sc.add("npc_barnacle", key="far", origin=(900, 0, 200), health=35)
+    sc.place_player("host", (300, 0, 0)).place_player("guest", (480, 10, 0))
+    s = Session(sc)
+    s.run(1.0)
+    return s
+
+
+def notes(game):
+    return [f["text"] for f in game.A.feed.values()]
+
+
+def test_the_others_hear_who_a_barnacle_caught_and_when_they_are_free():
+    s = barnacle_session()
+    s.guest.fire_event("player_grabbed_by_barnacle", userid=2)
+    s.run(0.3)
+    (m,) = s.sent(src=2, kind="bg")
+    assert m.payload.split()[1] == s.guest.ref_of(s.guest.e("b"))
+    assert any("caught by a barnacle" in n for n in notes(s.host))
+    s.guest.fire_event("player_released_by_barnacle", userid=2)
+    s.run(0.3)
+    assert any("is free" in n for n in notes(s.host))
+    assert s.errors() == {}
+
+
+@pytest.mark.parametrize("caught", ["host", "guest"])
+def test_killing_the_barnacle_in_one_world_frees_the_player_in_the_other(caught):
+    s = barnacle_session()
+    held, rescuer = (s.guest, s.host) if caught == "guest" else (s.host, s.guest)
+    s.host.teleport_player((480, -10, 0))
+    held.fire_event("player_grabbed_by_barnacle", userid=1)
+    s.run(0.3)
+    b = rescuer.e("b")
+    b.SetHealth(b, 0)
+    rescuer.fire_event("entity_killed", entindex_killed=b.GetEntityIndex(b))
+    s.run(1.5)
+    h = held.e("b")
+    assert not held.valid(h) or not h.IsAlive(h)
+    assert "LetGo" in [f["input"] for f in held.F.fired.values()]
+    assert held.valid(held.e("far"))
+    assert s.errors() == {}
+
+
+def test_a_barnacle_already_dead_here_is_killed_there():
+    s = barnacle_session()
+    b = s.host.e("b")
+    b.SetHealth(b, 0)                                       # (its death never reached the guest)
+    s.guest.fire_event("player_grabbed_by_barnacle", userid=2)
+    s.run(1.5)
+    g = s.guest.e("b")
+    assert not s.guest.valid(g) or not g.IsAlive(g)
