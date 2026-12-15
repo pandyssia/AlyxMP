@@ -33,7 +33,9 @@ github.com/Requiem-Software/AlyxMP (GPL-3.0, upstream author "Hiorac") v0.6.2, c
   send the folders **Save logs** makes (host on this PC's desktop, guest on a network share). Read both logs, then
   fix the general cause. Batch fixes so one session confirms several. Checklist: `docs/PLAYTEST.md`.
 - What they've reported, and where each stands: the plan's "Where it stands". Their choices so far: resin stays
-  shared (whoever picks it up gets it).
+  shared (whoever picks it up gets it). **A guest doesn't keep any of their own items through loads of the host's
+  save** (decided 2026-12-14): health, ammo, resin, upgrades and pockets all follow the host's save. Keeping
+  upgrades alone gave free upgrades (the host's save refunds the resin spent), and pockets must never be touched.
 
 ## This machine
 - HL:Alyx: `D:\SteamLibrary\steamapps\common\Half-Life Alyx`. The user installs builds themselves with

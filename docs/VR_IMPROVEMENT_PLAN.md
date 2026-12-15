@@ -84,8 +84,8 @@ ref stamps what's at its spot and looks again. Items that never pass through a h
 **H2. Health stations aren't synced.** *Seen working without it:* each world keeps its own station and canister.
 
 **H3. Respawning, resyncing and joining replace the guest's whole player state with the host's** (health, ammo,
-resin, upgrades, pockets, backpack), including 2.5 s after every guest death. *Open:* phase 5, and revive
-(phase 11.1) removes most of it.
+resin, upgrades, pockets, backpack), including 2.5 s after every guest death. *Kept as it is, by the user's
+choice (2026-12-14):* loads stay a full sync with the host. Revive (phase 11.1) would still make loads rarer.
 
 **H4. Triggers created after the level loads were never hooked.** *Built.*
 
@@ -145,8 +145,11 @@ triggers that were waiting for you. Still open:
    classes. Add missing classes and outputs to `IO_HOOKS`.
 2. Check `HOSTILE_NPCS` and `STATIC_NPCS` against the game's enemy classes (M5).
 
-### Phase 5: keep each player's inventory (L), research needed
-Goal: fix H3. Revive (11.1) removes most of it, since deaths stop loading saves.
+### Phase 5: keep each player's inventory — dropped (the user's choice, 2026-12-14)
+A guest takes the host's whole player state on every load of the host's save, on purpose. Keeping only the
+guest's upgrades was tried and dropped: the host's save refunds the resin the guest spent, so the upgrades came
+free, and wrist pockets must never be restored by script. What a script can read and set is in VR_FACTS.md
+("Upgrades and resources"), in case this comes back. The options considered:
 - Option A: on a guest's death, let the game's own death reload happen, bring the guest next to the host, and let
   the world sync and audit correct the world. The full save only for joining and real desyncs.
 - Option B: record the guest's inventory before loading the host's save and restore it after. The game has

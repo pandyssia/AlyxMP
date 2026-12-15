@@ -107,6 +107,8 @@ Notes:
 - Other event files: `core/pak01_dir.vpk:resource/core.gameevents` (engine events).
 
 ## Upgrades and resources (from `hlvr/bin/win64/server.dll` strings, December 2026)
+Not used: the user chose to have guests take the host's whole player state on loads (plan, phase 5). Kept for
+reference.
 Console commands, with their help text:
 - `hlvr_setresources <pistol ammo> <rapid fire ammo> <shotgun ammo> <crafting currency>` (sets ammo and resin);
   `hlvr_addresources` (same, adds).
@@ -114,9 +116,18 @@ Console commands, with their help text:
 - `hlvr_shotgun_grant_upgrade X`: 0 AutoLoader, 1 Grenade Launcher, 2 Laser Sight, 3 Quick Fire.
 - `hlvr_rapidfire_grant_upgrade X`: 4 Reflex Sight, 5 Laser Sight, 6 Extended Magazine (0-3 marked UNUSED).
 - `hlvr_give_flashlight`.
-- **Unknown:** whether these need `sv_cheats 1` (Valve's usual for such commands; if so the mod can't use them
-  without side effects), and how a script reads the current ammo, resin and upgrades (no getter found in the
-  scripting API so far).
+- **Cheats: unconfirmed, probably not needed.** No source says either way (Valve's command list refused
+  fetches). AlyxLib, a library for ordinary addons, calls `hlvr_addresources` and `hlvr_setresources` through
+  `SendToServerConsole` (player/core.lua, v4.3.0), and a community guide that marks cheat-only commands doesn't mark
+  any `hlvr_` one. `hlvr_setresources` takes **rounds**, not clips (AlyxLib passes pistol clips x10, SMG x30).
+  Whether `sv_cheats` costs achievements: community posts disagree. Check in game: `find hlvr_` shows the flags.
+- **Resin can be read:** `player:GatherCriteria(t)` fills `t.current_crafting_currency` (AlyxLib's `GetResin`).
+  Other criteria keys (ammo?) are unknown: dump the table once to see.
+- **Upgrades can be read** from the gun entity's children (AlyxLib `GetPistolUpgrades`/`GetShotgunUpgrades`):
+  pistol `reflex_sights` (reflex sight), `hlvr_upgrade_hopper` (hopper), a child named
+  `hlvr_weapon_upgrade_burst_fire` (burst fire), model `vr_alyxgun_attach_base` (laser sight); shotgun a child named
+  `shotgun_autoloader`, model `shotgun_grenade_attach_upgrade` (grenade launcher), a child named
+  `shotgun_lasersight`. Quick Fire can't be detected. Ammo has no reliable read (AlyxLib only counts events).
 
 **Upgrades on the gun in a VR hand are child entities** with models of their own (second session: a reflex
 sight is `reflex_sights` with `vr_alyxgun/vr_alyxgun_attach_shroud.vmdl`; the gun also carries `prop_handpose`,
