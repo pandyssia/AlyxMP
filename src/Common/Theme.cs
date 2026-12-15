@@ -18,7 +18,7 @@ namespace AlyxMP
         public static readonly Color Field = Color.FromArgb(24, 25, 23);
         public static readonly Color Border = Color.FromArgb(92, 93, 86);
         public static readonly Color Text = Color.FromArgb(226, 226, 218);
-        public static readonly Color Muted = Color.FromArgb(150, 150, 140);
+        public static readonly Color Muted = Color.FromArgb(162, 162, 152);      // (4.9:1 on Panel)
         public static readonly Color Accent = Color.FromArgb(255, 157, 0);
         public static readonly Color AccentDim = Color.FromArgb(196, 120, 0);
         public static readonly Color Good = Color.FromArgb(132, 214, 112);
@@ -114,6 +114,7 @@ namespace AlyxMP
             b.EnabledChanged += (s, e) =>
             {
                 b.BackColor = !b.Enabled ? Panel : (primary ? Accent : PanelHi);
+                b.FlatAppearance.BorderColor = b.Enabled && primary ? AccentDim : Border;
                 b.ForeColor = !b.Enabled ? Muted : (primary ? Color.FromArgb(26, 20, 8) : Text);
             };
             // Windows draws a disabled flat button's text nearly black, whatever its color: draw it again, readable

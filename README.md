@@ -55,6 +55,7 @@ without a headset through HLA NoVR; this fork drops that option and fixes what g
 - **Big buttons instead of console commands**, since you can't type in a headset. In a session the launcher shows
   only yours: **Go to them**, **Bring here**, **Send my world to guest** and **Restart checkpoint** for the host;
   **Go to them** and **Reload host's world** for a guest. Anything that interrupts someone asks first.
+- **reset to defaults**, in the Settings box before you connect, puts the launcher's options back.
 - No chat: there's no typing in a headset.
 
 **Other**

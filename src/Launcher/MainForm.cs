@@ -27,14 +27,17 @@ namespace AlyxMP
         DateTime nextAnnounce;
         readonly Button hostButton = Theme.Button("START HOSTING", true);
         readonly Label shareLabel = Theme.Label("", Theme.UiBold, Theme.Accent);
-        readonly Button copyButton = Theme.Button("Copy");
+        readonly Button copyButton = Theme.Button("COPY");
         readonly LinkLabel publicIpLink = new LinkLabel { Text = "show my public IP", AutoSize = true };
         readonly TextBox joinBox = Theme.TextBox();
         readonly TextBox joinPwBox = Theme.TextBox();
         readonly Button joinButton = Theme.Button("JOIN", true);
         readonly Button launchButton = Theme.Button(LaunchText, true);
         const string LaunchText = "LAUNCH HALF-LIFE: ALYX";
-        readonly Label runningLabel = Theme.Label("Game is running", Theme.Big, Theme.Good);
+        readonly Label runningLabel = Theme.Label("", Theme.Big, Theme.Good);
+        readonly Label runningDetail = Theme.Label("", Theme.Ui, Theme.Muted);
+        DateTime waitingSince = DateTime.UtcNow;
+        bool wasLinked;
         readonly Button leaveButton = Theme.Button("LEAVE");
         readonly ListView playerList = new ListView();
         // in a session: what helps while playing, in big buttons (they're pressed through SteamVR's desktop view)
@@ -50,20 +53,20 @@ namespace AlyxMP
         readonly Panel playSection = Theme.Section("In game", new Rectangle(20, 92, 410, 304));
         readonly Panel shareSection = Theme.Section("Join address", new Rectangle(20, 406, 410, 110));
         readonly Button lanModeButton = Theme.Button("LAN: Auto");
-        readonly CheckBox debugCheck = Theme.Check("Debug log");
+        readonly CheckBox debugCheck = Theme.Check("DEBUG LOG");
+        readonly Panel debugBox = new Panel { BackColor = Theme.PanelHi, Cursor = Cursors.Hand };
         readonly Button saveLogsButton = Theme.Button("SAVE LOGS");
+        readonly LinkLabel resetLink = new LinkLabel { Text = "reset to defaults", AutoSize = false };
         bool savingLogs;
         readonly ToolTip tips = new ToolTip();
         int selectedId;               // the player picked in the list (the list is rebuilt as pings change)
         readonly RichTextBox logBox = Theme.LogBox();
-        readonly Label gameStatus = Theme.Label("", Theme.UiBold);
-        readonly Label modStatus = Theme.Label("", Theme.UiBold);
         readonly Label sessionStatus = Theme.Label("", Theme.UiBold);
         readonly Timer refresh = new Timer { Interval = 500 };
+        readonly Label version = Theme.Label("v" + ModFiles.Label, Theme.Ui, Theme.Muted);
         readonly Panel updateBanner = new Panel { Visible = false };
         readonly Label updateLabel = Theme.Label("", Theme.UiBold, Theme.Accent);
         readonly Button updateButton = Theme.Button("UPDATE", true);
-        readonly LinkLabel updatesLink = new LinkLabel { Text = "update log", AutoSize = true };
 
         readonly StartupAction startup;
         readonly MenuKeys menuKeys;
@@ -97,7 +100,11 @@ namespace AlyxMP
 
             BuildLayout();
             Theme.ScaleLayout(this, new Size(900, 634));
-            foreach (ColumnHeader col in playerList.Columns) col.Width = Theme.Px(col.Width);
+            // (the last column takes what's left: a gap in the header would show white)
+            int used = 0;
+            foreach (ColumnHeader col in playerList.Columns)
+                used += col.Width = col.Index < playerList.Columns.Count - 1 ? Theme.Px(col.Width) : playerList.Width - used;
+            debugCheck.Location = new Point((debugBox.Width - debugCheck.Width) / 2, (debugBox.Height - debugCheck.Height) / 2);
             LoadSettings();
 
             game.Log += msg => Ui(() => AddLog(msg, Theme.Muted));
@@ -184,12 +191,9 @@ namespace AlyxMP
         {
             var title = Theme.Label("ALYX MULTIPLAYER", Theme.Title, Theme.Accent);
             title.Location = new Point(18, 10);
-            var version = Theme.Label("v" + ModFiles.Label, Theme.Ui, Theme.Muted);
-            version.Location = new Point(400, 32);
-            updatesLink.Location = new Point(version.Left + version.PreferredWidth + 6, 32);
-            StyleLink(updatesLink);
-            updatesLink.LinkClicked += (s, e) => ShowUpdates();
-            Controls.Add(updatesLink);
+            version.AutoSize = false;
+            version.TextAlign = ContentAlignment.TopRight;
+            version.SetBounds(730, 14, 150, 18);      // (top right; beside the update banner when that shows)
 
             // shown when a newer version is out
             updateBanner.SetBounds(560, 8, 320, 44);
@@ -207,10 +211,8 @@ namespace AlyxMP
             updateButton.Click += (s, e) => StartUpdate(false);
             updateBanner.Controls.AddRange(new Control[] { updateLabel, whatsNew, updateButton });
             Controls.Add(updateBanner);
-            gameStatus.Location = new Point(22, 58);
-            modStatus.Location = new Point(300, 58);
-            sessionStatus.Location = new Point(520, 58);
-            Controls.AddRange(new Control[] { title, version, gameStatus, modStatus, sessionStatus });
+            sessionStatus.Location = new Point(18, 58);
+            Controls.AddRange(new Control[] { title, version, sessionStatus });
 
             // left, before a session: who you are, host, join
             var nameLabel = Theme.Label("YOUR NAME", Theme.Header, Theme.Accent);
@@ -294,15 +296,16 @@ namespace AlyxMP
             var gameBox = Theme.Section("Game", new Rectangle(20, 526, 410, 88));
             launchButton.SetBounds(14, 30, 382, 44);
             launchButton.Click += (s, e) => LaunchGame();
-            runningLabel.Location = new Point(14, 43);
+            runningLabel.Location = new Point(12, 32);
+            runningDetail.Location = new Point(12, 54);
             leaveButton.Font = Theme.Big;
             leaveButton.SetBounds(210, 30, 186, 44);
             leaveButton.Click += (s, e) => { if (ConfirmLeave()) LeaveSession(); };
-            gameBox.Controls.AddRange(new Control[] { launchButton, runningLabel, leaveButton });
+            gameBox.Controls.AddRange(new Control[] { launchButton, runningLabel, runningDetail, leaveButton });
             Controls.AddRange(new Control[] { nameSection, hostSection, joinSection, playSection, shareSection, gameBox });
 
             // right: players, log, settings
-            lanModeButton.SetBounds(14, 34, 110, 36);
+            lanModeButton.SetBounds(14, 34, 126, 36);
             lanModeButton.Click += (s, e) =>
             {
                 settings.LanMode = settings.LanMode == "auto" ? "on" : settings.LanMode == "on" ? "off" : "auto";
@@ -313,16 +316,32 @@ namespace AlyxMP
             tips.SetToolTip(lanModeButton, "LAN mode shows other players closer to live, with more frequent updates. Click to " +
                 "switch: Auto (on while everyone's ping is under 15 ms, as on a home network), On, or Off. Takes " +
                 "effect straight away; the log says when it switches.");
-            debugCheck.Location = new Point(142, 42);
-            debugCheck.AutoSize = true;
-            tips.SetToolTip(debugCheck, "Records everything the mod syncs in the game's console log, for bug reports. " +
+            // a box like the buttons beside it, all of it clickable
+            debugBox.SetBounds(152, 34, 126, 36);
+            debugCheck.Font = Theme.UiBold;
+            debugBox.Controls.Add(debugCheck);
+            debugBox.Paint += (s, e) =>
+            {
+                using (var pen = new Pen(Theme.Border)) e.Graphics.DrawRectangle(pen, 0, 0, debugBox.Width - 1, debugBox.Height - 1);
+            };
+            debugBox.Click += (s, e) => debugCheck.Checked = !debugCheck.Checked;
+            foreach (var c in new Control[] { debugBox, debugCheck })
+            {
+                c.MouseEnter += (s, e) => debugBox.BackColor = Color.FromArgb(84, 85, 79);
+                c.MouseLeave += (s, e) => debugBox.BackColor = Theme.PanelHi;
+            }
+            foreach (var c in new Control[] { debugBox, debugCheck }) tips.SetToolTip(c, "Records everything the mod syncs in the game's console log, for bug reports. " +
                 "Takes effect the next time you launch.");
-            saveLogsButton.SetBounds(276, 34, 140, 36);
+            saveLogsButton.SetBounds(290, 34, 126, 36);
             saveLogsButton.Click += (s, e) => SaveLogs();
             tips.SetToolTip(saveLogsButton, "Copies the game's console log and this launcher's log into a folder on your " +
                 "desktop, ready to send.");
             var settingsBox = Theme.Section("Settings", new Rectangle(450, 526, 430, 88));
-            settingsBox.Controls.AddRange(new Control[] { lanModeButton, debugCheck, saveLogsButton });
+            resetLink.SetBounds(276, 6, 140, 18);
+            resetLink.TextAlign = ContentAlignment.TopRight;
+            StyleLink(resetLink);
+            resetLink.LinkClicked += (s, e) => ConfirmReset();
+            settingsBox.Controls.AddRange(new Control[] { lanModeButton, debugBox, saveLogsButton, resetLink });
             Controls.Add(settingsBox);
 
             // players
@@ -386,9 +405,31 @@ namespace AlyxMP
             joinBox.Text = settings.JoinAddress;
         }
 
+        void ConfirmReset()
+        {
+            var d = new Settings();
+            if (ConfirmForm.Ask(this, "Reset to defaults?", $"Port {d.Port}, router port closed, shown on your network, LAN Auto, " +
+                    "Debug log off. Your name and the address you join stay.", "YES, RESET") && !session.Active) ResetDefaults();
+        }
+
+        /// <summary>The launcher's own options, as a new install has them. Name, address and hand-made settings stay.</summary>
+        void ResetDefaults()
+        {
+            var d = new Settings();
+            portBox.Text = d.Port.ToString();
+            upnpCheck.Checked = d.Upnp;
+            lanCheck.Checked = d.LanShow;
+            debugCheck.Checked = d.DebugLog;
+            settings.LanMode = d.LanMode;
+            ShowLanMode();
+            SaveSettings();
+            session.ApplyLanMode();
+            AddLog("Settings are back to their defaults.", Theme.Text);
+        }
+
         void ShowLanMode()
         {
-            lanModeButton.Text = settings.LanMode == "on" ? "LAN: On" : settings.LanMode == "off" ? "LAN: Off" : "LAN: Auto";
+            lanModeButton.Text = settings.LanMode == "on" ? "LAN: ON" : settings.LanMode == "off" ? "LAN: OFF" : "LAN: AUTO";
         }
 
         void SaveSettings()
@@ -746,24 +787,15 @@ namespace AlyxMP
         void ShowUpdateBanner()
         {
             updateBanner.Visible = newer != null;
+            version.Left = (newer != null ? updateBanner.Left - Theme.Px(10) : updateBanner.Right) - version.Width;
             if (newer == null || updating) return;
             updateLabel.Text = "UPDATE AVAILABLE: v" + newer.Version;
             updateButton.Enabled = true;
         }
 
+        /// <summary>The banner's "what's new" (it only shows when there's a newer version).</summary>
         void ShowUpdates()
         {
-            if (releases.Count == 0 && !checking)
-            {
-                // nothing fetched yet (offline at startup?): try now, then show it
-                updatesLink.Enabled = false;
-                CheckForUpdates(() =>
-                {
-                    updatesLink.Enabled = true;
-                    ShowUpdates();
-                });
-                return;
-            }
             using (var f = new UpdatesForm(settings, releases, newer, updateError, () => StartUpdate(false)))
                 f.ShowDialog(this);
         }
@@ -814,22 +846,38 @@ namespace AlyxMP
 
         // ------------------------------------------------------------------ status
 
+        const int GameWaitSeconds = 60;
+
+        /// <summary>The Game box while the game runs: green only when the mod in it works too.</summary>
+        static (string Text, string Detail, Color Color) GameState(bool linked, bool ready, string modVersion, string map, double waited)
+        {
+            bool late = waited >= GameWaitSeconds;
+            if (!linked)
+                return late ? ("Game not linked", "Close it, launch it from here", Theme.Bad)
+                    : ("Game is starting", "Waiting for the game...", Theme.Text);
+            if (!ready)
+                return late ? ("Mod not loaded", "Run AlyxMP-Setup again", Theme.Bad)
+                    : ("Game is running", "Waiting for the mod...", Theme.Text);
+            if (modVersion != ModFiles.Version)
+                return ("Wrong mod version", "Run AlyxMP-Setup again", Theme.Bad);
+            return ("Game is running", map == null || map == "startup" ? "Main menu" : map, Theme.Good);
+        }
+
         void RefreshState()
         {
             bool running = GamePaths.GameRunning();
-            if (!running) SetStatus(gameStatus, "Game: not running", Theme.Muted);
-            else if (!game.Connected) SetStatus(gameStatus, "Game: running (not linked)", Theme.Bad);
-            else if (game.Map == null || game.Map == "startup") SetStatus(gameStatus, "Game: main menu", Theme.Text);
-            else SetStatus(gameStatus, "Game: " + game.Map, Theme.Good);
+            bool linked = running && game.Connected, ready = linked && game.ModReady;
+            // (waiting: for the game to answer, then for the mod in it)
+            if (!running || ready || linked != wasLinked) waitingSince = DateTime.UtcNow;
+            wasLinked = linked;
+            var state = GameState(linked, ready, game.ModVersion, game.Map, (DateTime.UtcNow - waitingSince).TotalSeconds);
+            SetStatus(runningLabel, state.Text, state.Color);
+            SetStatus(runningDetail, state.Detail, Theme.Muted);
 
-            if (!game.Connected) SetStatus(modStatus, "Mod: -", Theme.Muted);
-            else if (game.ModReady) SetStatus(modStatus, "Mod: loaded " + (game.ModVersion == ModFiles.Version ? ModFiles.Label : game.ModVersion), Theme.Good);
-            else SetStatus(modStatus, "Mod: loading...", Theme.Text);
-
-            SetStatus(sessionStatus, session.Status, session.Active ? Theme.Good : Theme.Muted);
+            SetStatus(sessionStatus, session.Status, session.Active ? Theme.Good : session.Problem != null ? Theme.Bad : Theme.Muted);
 
             launchButton.Visible = !running;
-            runningLabel.Visible = running;
+            runningLabel.Visible = runningDetail.Visible = running;
 
             if (nextUpdateCheck != default(DateTime) && DateTime.UtcNow > nextUpdateCheck) CheckForUpdates(null);
             MaybeAutoUpdate(running);
@@ -869,7 +917,7 @@ namespace AlyxMP
             bool active = session.Active, host = active && session.IsHost;
             int others = active ? Others : 0;
             var target = active ? Target() : null;
-            nameSection.Visible = hostSection.Visible = joinSection.Visible = !active;
+            nameSection.Visible = hostSection.Visible = joinSection.Visible = resetLink.Visible = !active;
             playSection.Visible = active;
             var tall = Theme.Px(host ? 304 : 168);      // (four buttons, or two)
             if (playSection.Height != tall) { playSection.Height = tall; playSection.Invalidate(); }

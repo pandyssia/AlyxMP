@@ -149,6 +149,8 @@ namespace AlyxMP
         public bool Active { get; private set; }
         public int MyId { get; private set; }
         public string Status { get; private set; } = "Not in a session";
+        /// <summary>Why we aren't in a session, when it wasn't our choice (Status says it too). Null otherwise.</summary>
+        public string Problem { get; private set; }
         public IReadOnlyList<PlayerView> Players { get; private set; } = new List<PlayerView>();
 
         public Session(GameLink game, string hla)
@@ -274,11 +276,13 @@ namespace AlyxMP
             if (!TryParseAddress(address, out var host, out var port, out var code))
             {
                 Log?.Invoke("Enter the host's address, like 81.2.3.4:27420#K7QW2P");
+                Fail("Check the host's address");
                 return;
             }
             if (code.Length == 0)
             {
                 Log?.Invoke("That address has no join code. Paste the host's full address - it ends in #CODE.");
+                Fail("The address needs its #CODE");
                 return;
             }
             joinCodeGiven = code;
@@ -301,8 +305,7 @@ namespace AlyxMP
                     Post(() =>
                     {
                         Log?.Invoke($"Couldn't connect to {host}:{port}: {why}");
-                        Status = "Not in a session";
-                        Publish();
+                        Fail("Couldn't reach the host - are they hosting?");
                     });
                     return;
                 }
@@ -310,8 +313,16 @@ namespace AlyxMP
             });
         }
 
+        /// <summary>A join failed or the session was lost: the launcher shows this until the next try.</summary>
+        void Fail(string why)
+        {
+            Problem = Status = why;
+            Publish();
+        }
+
         void DoStop()
         {
+            if (Problem != null) { Problem = null; Status = "Not in a session"; }
             if (!Active && listener == null && server == null) return;
             try { listener?.Stop(); } catch (Exception) { }
             listener = null;
@@ -910,7 +921,9 @@ namespace AlyxMP
             server = null;
             Log?.Invoke("Disconnected from the host.");
             game.Send("amp_msg 6 Disconnected_from_the_host");
+            bool joined = MyId != 0;
             DoStop();
+            Fail(joined ? "Disconnected - press JOIN to reconnect" : "Couldn't join - see the log");
         }
 
         void OnClientReceive(Msg type, byte[] body)
@@ -942,6 +955,7 @@ namespace AlyxMP
                 case Msg.Reject:
                     Log?.Invoke("The host refused the connection: " + text);
                     DoStop();
+                    Fail("The host refused - see the log");
                     break;
                 case Msg.PlayerJoined:
                     if (id == 0 || id == MyId || f.Length < 2) return;
@@ -1616,6 +1630,7 @@ namespace AlyxMP
                 {
                     Log?.Invoke("The host didn't let us in - it may be running another version of Alyx MP.");
                     DoStop();
+                    Fail("The host didn't let you in - see the log");
                 }
                 return;
             }
