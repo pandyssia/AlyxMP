@@ -24,7 +24,7 @@ Finding numbers (C1, H1, M1...) and phase numbers are cited from the code and th
 | More places like those (campaign scan, [agent/BLOCKERS.md](agent/BLOCKERS.md)) | Nine padlocked doors, a train's barred doors, the train yard console, keycard doors and the first reviver's door opened only for whoever opened them; four ways in shut on a player who wasn't in yet | Built |
 | The hanging corpse with the shotgun stretched while the other player worked its winch (upstream's build) | The wheel's animation (`GetCycle`, 0 to 1 again every turn) was sent as its completion (0 to 8 turns) and as `Position` (0 to 1 over the whole way). The roller doors' cranks (3, 4 and 25 turns) had the same fault | Built: `HK.WINDERS` |
 | Black headcrabs after the flashlight came late for the other player (upstream's build) | Taking the flashlight lets them loose and arms the ambushes after it; it wasn't shared. The same for the soldiers a health station brings in (`a4_c17_tanker_yard`) | Built: `HK.LOOSE` |
-| Tripmines: one player's disarmed or exploded mine was still armed for the other (found in the code) | A hack replayed only the mine's outputs, and an explosion wasn't shared | Built: `HK.mineHeard` |
+| Tripmines: one player's disarmed or exploded mine was still armed for the other (found in the code) | A hack replayed only the mine's outputs, and an explosion wasn't shared | Built: `HK.mineHeard`. Once disarmed, each player has their own to take |
 | Health station worked only for the host | Worked in the sessions, separately for each player | Seen working |
 | Bug canister floated for the host after the guest used theirs | The quest copy moved the host's canister | Built (canisters never move) |
 | **Go to them** didn't work for the guest | The game is paused while SteamVR's dashboard is open | Seen working |
@@ -56,7 +56,7 @@ Finding numbers (C1, H1, M1...) and phase numbers are cited from the code and th
 | Held-back triggers (C3) | The story moves on after a teleport; nothing needed hangs on a trigger only one player reaches |
 | Cranks (C3b), the winch | "worked to": how far up (0 to 1) against the cycle, which shows how `GetCycle` runs on a wheel of several turns; the other log's "settled at" |
 | Push buttons | `OnIn` fires in VR |
-| Tripmines | `OnHackSuccess` / `OnExplode` / `OnExplodeTaken` in the `io` lines (does the mine or its socket say it, or only the event: "no output said which"); `DeactivateMine` really disarms; `OnExplode` arrives before the mine is gone |
+| Tripmines | `OnHackSuccess` / `OnExplode` / `OnExplodeTaken` in the `io` lines (does the mine or its socket say it, or only the event: "no output said which"); `DeactivateMine` really disarms; `OnExplode` arrives before the mine is gone; after a load a disarmed mine stays so; the explosion is heard |
 | Vent, windows, van, padlocks | The steps in PLAYTEST.md; `io` lines for the names in BLOCKERS.md |
 | Lifts | `we're aboard` when they step in (a disabled trigger may give no size); nobody left behind; the host can save on the hotel street; riders stand on the floor; cranes end up in the same place |
 | Barnacles | `caught by a barnacle` names the right one; a shot from the other player frees the one caught |
@@ -117,7 +117,7 @@ The code and docs cite these as "review HIGH-1" and so on. The original, with it
 | MEDIUM-5 | A replayed lift button moved your lift without you | Fixed: `HK.leftBehind` |
 | MEDIUM-6 | The debug log was heavy | Fixed: streamed kinds thinned |
 | MEDIUM-7 | Different builds could join each other | Fixed: protocol bumped, builds compared on joining |
-| **MEDIUM-8** | `settleAnim`'s assumptions | **Open** |
+| **MEDIUM-8** | `settleAnim`'s assumptions | Fixed for the cranks and the winch; two wheels **open** |
 | LOW-1 | Pending triggers fired in arbitrary order | Fixed: oldest first |
 | **LOW-2, 3, 4, 5, 7** | Below | **Open** |
 | LOW-6 | Docs were stale | Fixed |

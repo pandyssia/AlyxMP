@@ -39,6 +39,8 @@ The patterns behind the bugs found so far. Check new work against them.
 - **An output in a class that isn't shared** can be what opens the way: a padlock's `OnTakeDamage` unlocks the door,
   while its breaking (shared) only removes it. Wiring that looks fine isn't enough: check what the mod really does with
   each object in the chain.
+- **Replaying an object's outputs doesn't change the object:** a replayed `OnHackSuccess` left the other player's tripmine
+  armed. Use its inputs too.
 - **What VR deletes from a pocket breaks the pocket for good**, and the host's saves spread it. Never delete, move or
   restore a pocketed item.
 
@@ -70,7 +72,11 @@ Check these against a session's log, or in the game, before building on them.
   suppression depends on it).
 - Batteries and vials fitted into a combine console are parented, so quest copies leave them alone. (Confirmed: a power
   unit's battery is killed instead.)
-- `GetCycle()` is the completion value, and `Position` the cycle (review MEDIUM-8).
+- `GetCycle()` is the completion value for an interactable whose `limitforward` is 1 (sent as such), and for the two wheels
+  still open in review MEDIUM-8.
+- Tripmines: `DeactivateMine` and `PreventTripping` disarm one that nobody hacked; whether a save keeps that; `OnExplode`
+  fires before the mine is gone; the sound event `Tripmine.Explode` (named in server.dll, not heard yet).
+- `OnAttachedToHand` fires for the flashlight in VR when it's taken.
 - `GetBoundingMins/Maxs` don't follow the entity's rotation.
 - A shot's trace starts 4 units past the muzzle and ignores only the player: it could hit their own hand or gun.
 

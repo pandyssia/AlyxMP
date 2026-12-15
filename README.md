@@ -28,6 +28,11 @@ without a headset through HLA NoVR; this fork drops that option and fixes what g
 - **A way one player opens is open for both.** Vents, windows, padlocked doors, keycard doors, push buttons, consoles
   and crank-driven roller doors no longer stay shut, or drop shut, for the other player. The whole campaign's map data
   was searched for such places.
+- **Wheels and winches match.** What one player cranks up, a roller door or the hanging corpse with the shotgun, moves
+  the same way for the other instead of jumping or stretching.
+- **Tripmines are shared.** Disarm one and it's disarmed for both, and each of you can take your own. One that goes off
+  on the wall is gone for both, without hurting a partner who's elsewhere.
+- **The flashlight's ambush starts for both** when either of you takes it, and you each still get your own flashlight.
 - **Lifts, reviver sockets and teleports only affect the player who's there.** In the original, one player riding
   a lift or putting a reviver heart in its socket could drag the other player onto the lift or weld them to the
   wall, wherever they were.
