@@ -13,7 +13,7 @@ namespace AlyxMP
         public string Name = Environment.UserName;
         public string JoinAddress = "";
         public int Port = Session.DefaultPort;
-        public bool Upnp = true;
+        public bool Upnp;                   // ask the router to open the port (off: only internet play needs it)
         public bool LanShow = true;         // announce a hosted game on the local network (Lan)
         public bool NoVR = true;
         public bool Windowed = true;
