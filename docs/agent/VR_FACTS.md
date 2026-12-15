@@ -60,6 +60,16 @@ numbers; grep the symbol.
    (`returntocompletion`), and `OnCompletionA` disables it through a relay. **Fixed** (`settleAnim`: ours is set to
    where theirs ended before the completion outputs run).
 
+10. **A vent cover or window opened by one player was shut or stuck for the other** (the user's report, 2026-12-15). An
+   object another player moves is frozen here while it follows, then `EnableMotion` gives it back to physics; one the
+   *level* froze with `DisableMotion` must stay frozen (Lua has no way to read that state). **Fixed** for the panels
+   in `HK.PANELS` and Russell's window (`HK.SHUT_BEHIND`); see SCRIPTED_MOMENTS.md. Needs confirming in VR.
+
+11. **A padlock shot off unlocked the door for the shooter only** (found in the map data, 2026-12-15). Nine doors are
+   unlocked by the padlock's `OnTakeDamage`, which wasn't shared, while the padlock breaking was. **Fixed**, with
+   the other single things of that kind (`HK.LOOSE`) and the shared ones that shut a way in (`HK.KEEP_OPEN`); see
+   BLOCKERS.md. Needs confirming in VR.
+
 Scripted moments of these kinds across the campaign: `docs/agent/SCRIPTED_MOMENTS.md`.
 
 **Debug log:** the launcher's **Debug log** checkbox launches with `-ampdebug -condebug`; **Save logs** collects

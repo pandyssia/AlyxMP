@@ -12,6 +12,20 @@ this header). Names keep the compiler's `[PR#]` prefab marker. Distances are Ham
   finished. "Position drives" is what follows it as it turns. When another player finishes one, the mod first
   settles yours where theirs ended (`settleAnim`).
 
+Not in the generated list (found in the map data by hand, 2026-12-15): **panels opened by hand and climbed
+through**. A `trigger_multiple` filtered to the panel turns a `trigger_traversal_modifier` on while the panel is in it:
+
+| Map | Panel (class) | Trigger | Held open by |
+|---|---|---|---|
+| a1_intro_world | `563_vent_door` (prop_physics_override, slide, friction 0) | `563_vent_door_trigger` | the trigger's `DisableMotion` |
+| a3_station_street | `2860_window_sliding1` (func_physbox, slide) | `2860_window_sliding_trigger` | friction |
+| a3_hotel_interior_rooftop | `window_sliding1` (func_physbox, slide, friction 0.05) | `zombieparty_window_state_trigger` | friction |
+| a3_c17_processing_plant | `vent_door` (prop_physics_override, hinge) | `vent_door_trigger_traversal_isOpen` | friction |
+
+They are in `HK.PANELS` (world.lua). a2_quarantine_entrance's `traversal_window` works the same way with a crate
+(`puzzle_crate`), which follows as an ordinary object. `russell_entry_window` (a1_intro_world_2) is a
+`prop_animinteractable` that `russell_window_trigger` shuts (`PlayAnimation`) and locks: `HK.SHUT_BEHIND`.
+
 Confirmed by the user in play (before these fixes): Russell's lab lockers (`locker_close_trigger`), the gravity
 glove room door (the unnamed trigger at -2080 -64 145 closing `mover_door_entry`), and a crank-driven roller
 door (the `*_interactive_wheel` entries).

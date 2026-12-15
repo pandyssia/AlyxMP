@@ -44,7 +44,6 @@ A.World = W
 local PROP_CLASSES = {
     prop_physics = true, prop_physics_override = true, prop_physics_multiplayer = true,
     prop_physics_interactive = true, prop_door_rotating_physics = true, prop_dry_erase_marker = true,
-    prop_russell_headset = true,
 }
 local SKIP_NPCS = { npc_bullseye = true, npc_enemyfinder = true, npc_furniture = true, npc_maker = true, npc_template_maker = true }
 local STATIC_NPCS = { npc_barnacle = true, npc_turret_floor = true }
@@ -766,7 +765,9 @@ end
 
 local function onPropMsg(from, ref, rest, x, y, z, ax, ay, az)
     local e = resolve(ref)
-    if not e or not propClass(e) or held(e) then return end  -- never take something out of our hands
+    if not e then return end
+    if W.panelPose(e, from, rest, x, y, z, ax, ay, az) then return end
+    if not propClass(e) or held(e) then return end  -- never take something out of our hands
     local st = propState(e)
     if st.owner == myId() and from > myId() then return end  -- we simulate it and win ties
     st.owner = from
@@ -890,7 +891,7 @@ local IO_HOOKS = {
     prop_door_rotating = { "OnOpen", "OnClose" },
     prop_door_rotating_physics = { "OnOpen", "OnClose", "OnFullyOpen", "OnFullyClosed" },
     prop_handpose = { "OnPlayerPickup", "OnPlayerUse", "OnHandPosed" },
-    prop_russell_headset = { "OnPlayerPickup", "OnPlayerUse" },
+    -- (not prop_russell_headset: grabbing it tells the drone it's gone, and the others still need theirs. HK.LOOSE)
     prop_welded_physics = { "OnPlayerPickup", "OnPlayerUse" },
     prop_welded_physics_to_target = { "OnPlayerPickup", "OnPlayerUse" },
     trigger_look = { "OnTrigger" },
@@ -970,6 +971,7 @@ function AMP_WorldTriggerFired(self, args)
     local p = Entities:GetLocalPlayer()
     if not p then return end
     local ref = refOf(self)
+    W.shutBehind(self)
     if not localCause(self, args, p) then return W.skip("tg", ref, nil, "not set off by us") end
     W.pendingTg[ref] = nil        -- (we got there ourselves)
     local id = "tg " .. ref
@@ -995,7 +997,8 @@ local function onLocalOutput(output, self, args)
     -- trigger_multiple and trigger_look aren't shared: each player's own copy fires when they walk in or look.
     -- Their outputs attach "!activator" to lifts and sockets, teleport them, or close doors, so firing ours
     -- because someone else is there would do it to us wherever we are. (Hooked in saves already, so filtered here.)
-    if TRIGGERS[self:GetClassname()] then return end
+    -- (but for the ones a window or vent cover sets off itself once it's open)
+    if TRIGGERS[self:GetClassname()] then return W.panelTouched(self, output, args and args.activator) end
     local _, control = W.liftControl(self)
     local hold = control == "hold"       -- (a hoist's control box is in the hand: not the player's gear)
     if hold then
@@ -1098,6 +1101,7 @@ end
 
 -- story triggers: at load, and again every few seconds for the ones templates and scripts spawn later
 local function hookTriggers()
+    HK.looseHook()
     for _, t in ipairs(Entities:FindAllByClassname("trigger_once")) do
         if not W.hooked[t] and t:Attribute_GetIntValue("amp_io", 0) == 0 then
             W.hooked[t] = true
@@ -1121,6 +1125,276 @@ local function hookAll()
             e:Attribute_SetIntValue("amp_ai", 1)
             e:RedirectOutput("OnInteractStart", "AMP_AnimGrab", e)
             e:RedirectOutput("OnInteractStop", "AMP_AnimRelease", e)
+        end
+    end
+end
+
+---------------------------------------------------------------------------------------------------
+-- fork: windows and vent covers pushed open by hand and climbed through. The panel is a loose physics object on
+-- a slide or a hinge, and a trigger only the panel can set off lets the player climb through while it's open.
+-- Following the other player's panel like any object isn't enough:
+--   * the vent before Eli's hallway slides without friction: the level stops its motion once it's up, and
+--     nothing else holds it. Handed back to physics here, it dropped shut, and the host's copy at the bottom
+--     then pulled the guest's down too, its motion stopped, so nobody could lift it again.
+--   * the two sliding windows are brushes (func_physbox), which aren't synced at all.
+-- So opening one is shared (io <trigger> OnStartTouch, then pr <panel>): ours goes to the same place and the
+-- trigger's outputs run here. While ours is open, nothing the others do moves it: like doors, another player can
+-- open one for us, never shut it. freeze: the level stops its motion when it's open.
+-- From the map data: every trigger with a filter for a panel that turns a traversal modifier on.
+HK.PANELS = {
+    a1_intro_world = { ["563_vent_door_trigger"] = { panel = "563_vent_door", freeze = true } },
+    a3_station_street = { ["2860_window_sliding_trigger"] = { panel = "2860_window_sliding1" } },
+    a3_hotel_interior_rooftop = { ["zombieparty_window_state_trigger"] = { panel = "window_sliding1" } },
+    a3_c17_processing_plant = { ["vent_door_trigger_traversal_isOpen"] = { panel = "vent_door" } },
+}
+HK.PANEL_MOVED = 4            -- this far from where it was first seen, it was opened (not placed touching the trigger)
+HK.PANEL_REST = 0.7           -- one the level doesn't stop is still in the hand when it gets there: sent this much later
+W.panelSend = {}              -- panel -> { trig, at }: ours is open, tell the others then
+W.panelTake = {}              -- panel -> player: theirs is open; its resting place comes next
+
+function W.panelIsOpen(e) return e:Attribute_GetIntValue("amp_open", 0) == 1 end
+
+-- the panel that sets this trigger off: it, its definition (nil: not one of these)
+function W.panelOf(trig)
+    local defs = HK.PANELS[GetMapName()]
+    local def = defs and defs[HK.bare(trig)]
+    if not def then return nil end
+    for _, class in ipairs({ "prop_physics_override", "prop_physics", "func_physbox" }) do
+        for _, e in ipairs(Entities:FindAllByClassname(class)) do
+            if HK.bare(e) == def.panel then return e, def end
+        end
+    end
+    return nil
+end
+
+-- ours is open from now on
+function HK.panelMark(e, def)
+    e:Attribute_SetIntValue("amp_open", 1)      -- (saved with the game)
+    local st = W.props[e]
+    if st then
+        if st.frozen and not def.freeze then e:EnableMotion() end
+        W.props[e] = nil
+    end
+    W.seen[e] = nil
+    if def.freeze then e:DisableMotion() end
+end
+
+-- our own level's trigger: the panel got there, or left it
+function W.panelTouched(trig, output, act)
+    if output ~= "OnStartTouch" and output ~= "OnEndTouch" then return end
+    local e, def = W.panelOf(trig)
+    if not e or (act and IsValidEntity(act) and act ~= e) then return end
+    if output == "OnEndTouch" then
+        if not def.freeze then
+            e:Attribute_SetIntValue("amp_open", 0)
+            W.panelSend[e] = nil
+        end
+        return
+    end
+    if W.panelIsOpen(e) or (e:GetOrigin() - infoOf(e).pos):Length() < HK.PANEL_MOVED then return end
+    local st = W.props[e]
+    if st and st.remote then
+        -- (it's following theirs; they'll say when it's open. The level has stopped its motion: leave it so)
+        if def.freeze then HK.panelMark(e, def) end
+        return
+    end
+    dbg("%s is open", e:GetName())
+    HK.panelMark(e, def)
+    W.panelSend[e] = { trig = trig, at = Time() + (def.freeze and 0 or HK.PANEL_REST) }
+end
+
+function W.tickPanels(now)
+    for e, it in pairs(W.panelSend) do
+        if not IsValidEntity(e) or not IsValidEntity(it.trig) then
+            W.panelSend[e] = nil
+        elseif now >= it.at then
+            W.panelSend[e] = nil
+            send("io", refOf(it.trig), "OnStartTouch")
+            local o, a = e:GetOrigin(), e:GetAngles()
+            send("pr", refOf(e), f1(o.x), f1(o.y), f1(o.z), f1(a.x), f1(a.y), f1(a.z))
+        end
+    end
+end
+
+-- another player's is open: so is ours. True if it was about one of these.
+function W.panelOpened(trig, ref, output, from)
+    if output ~= "OnStartTouch" then return false end
+    local e, def = W.panelOf(trig)
+    if not e then return false end
+    if not W.panelIsOpen(e) then
+        dbg("player %s opened %s: ours too", tostring(from), e:GetName())
+        W.ioQuiet[ref .. " " .. output] = Time() + IO_ECHO
+        HK.panelMark(e, def)
+        W.panelTake[e] = from
+        trig:FireOutput("OnStartTouch", e, trig, nil, 0)
+    end
+    return true
+end
+
+-- where theirs is. True: ours is open, so it isn't moved like any other object.
+function W.panelPose(e, from, rest, x, y, z, ax, ay, az)
+    if not W.panelIsOpen(e) then return false end
+    if rest and W.panelTake[e] == from then
+        W.panelTake[e] = nil
+        local freeze = false
+        for _, d in pairs(HK.PANELS[GetMapName()] or {}) do
+            if d.panel == HK.bare(e) then freeze = d.freeze end
+        end
+        if held(e) and not freeze then return true end      -- (we're opening it ourselves)
+        e:SetAbsOrigin(Vector(x, y, z))
+        e:SetAngles(ax, ay, az)
+        if freeze then e:DisableMotion() else W.settle(e) end
+    end
+    return true
+end
+
+-- Windows the level shuts and locks behind whoever climbed in (trigger_once -> PlayAnimation, Lock, a clip): once
+-- that happened here, ours has nothing to do with the others' any more. They may still have to open theirs.
+HK.SHUT_BEHIND = { a1_intro_world_2 = { russell_window_trigger = "russell_entry_window" } }
+-- animations the level plays on something we may have just let go of: it's the level moving it, not us
+HK.LEVEL_ANIMS = { choreo_window_close = true, close = true, combine_elevator_car_vort_lift = true, opening = true }
+
+function W.shutBehind(trig)
+    local defs = HK.SHUT_BEHIND[GetMapName()]
+    local name = defs and defs[HK.bare(trig)]
+    if not name then return end
+    for _, e in ipairs(Entities:FindAllByClassname("prop_animinteractable")) do
+        if HK.bare(e) == name then
+            e:Attribute_SetIntValue("amp_shut", 1)      -- (saved with the game)
+            W.anims[e] = nil
+        end
+    end
+end
+
+function W.isShut(e) return e:Attribute_GetIntValue("amp_shut", 0) == 1 end
+
+function HK.levelMoves(e)
+    if W.isShut(e) then return true end
+    local seq = e.GetSequence and e:GetSequence()
+    return type(seq) == "string" and HK.LEVEL_ANIMS[(seq:lower():gsub("^@", ""))] == true
+end
+
+---------------------------------------------------------------------------------------------------
+-- fork: what devtools/scan_blockers.py found in the map data (docs/agent/BLOCKERS.md), both ways round.
+--
+-- Single things in a level that open the way and aren't of a class whose outputs are shared: without this only the
+-- game of the player who did it goes on. A padlock shot off broke in both games, but its outputs (unlock the door,
+-- start the scene behind it) ran in one, leaving the other a locked door and no padlock to shoot. Whatever set it off,
+-- and from however far, it counts for everyone, once (amp_lo_<output> on the entity, saved with the game).
+-- map -> class -> name -> outputs
+HK.LOOSE = {
+    a1_intro_world_2 = { prop_physics = { ["621_5007_padlock"] = { "OnTakeDamage" } },
+        -- (the crashed van: its exit opens once Russell's headset is on. The relay that sets off, not the headset:
+        -- that comes flying in with the drone, so the games don't agree on where it was first seen)
+        logic_relay = { relay_put_on_headphones = { "OnTrigger" } } },
+    a2_quarantine_entrance = { prop_physics = { ["18981_padlock"] = { "OnTakeDamage" }, ["18986_padlock"] = { "OnTakeDamage" } } },
+    a2_pistol = { prop_physics = { ["6372_padlock"] = { "OnTakeDamage" },
+        ["9074_rebar"] = { "OnTakeDamage" }, ["9075_rebar"] = { "OnTakeDamage" } } },     -- (bars across the train's doors)
+    a2_headcrabs_tunnel = { prop_physics = { ["9658_hcdoor_padlock_1"] = { "OnTakeDamage" } } },
+    a2_drainage = { prop_physics = { ["3338_2522_padlock"] = { "OnTakeDamage" } } },
+    -- (the console's handle: takes down the forcefield that putting the tank in put up, and opens the door)
+    a2_train_yard = { prop_physics_override = { combine_console_handle = { "OnPhysGunPickup" } } },
+    a3_station_street = { trigger_multiple = { control_door_1_lock_trigger = { "OnTrigger" },      -- (keycards)
+        control_door_2_lock_trigger = { "OnTrigger" } } },
+    -- (the first reviver flees: its scene unlocks the door after it and readies the arena)
+    a3_hotel_underground_pit = { scripted_sequence = { seq_hcr_escape_to_arena = { "OnScriptEvent01", "OnEndSequence" } } },
+    a3_hotel_interior_rooftop = { prop_physics = { ["351_14150_padlock"] = { "OnTakeDamage" } } },
+    a3_c17_processing_plant = { prop_physics = { ["270_2108_padlock"] = { "OnTakeDamage" } } },
+    a4_c17_water_tower = { prop_physics = { ["11571_2337_padlock"] = { "OnTakeDamage" } },
+        func_physbox = { ["2679_6664_phys_grate_01"] = { "OnDamaged" }, ["2679_6665_phys_grate_01"] = { "OnDamaged" } } },
+}
+
+-- only counts for us once this is here: before that (our van hasn't crashed yet) we'll do it ourselves
+HK.LOOSE_NEEDS = { relay_put_on_headphones = "russell_headset" }
+
+function HK.looseReady(e)
+    local need = HK.LOOSE_NEEDS[HK.bare(e)]
+    return not need or #Entities:FindAllByName(need) > 0 or #Entities:FindAllByName("[PR#]" .. need) > 0
+end
+
+function HK.looseHook()
+    for class, names in pairs(HK.LOOSE[GetMapName()] or {}) do
+        for _, e in ipairs(Entities:FindAllByClassname(class)) do
+            local outs = names[HK.bare(e)]
+            if outs and e:Attribute_GetIntValue("amp_lo", 0) == 0 then
+                e:Attribute_SetIntValue("amp_lo", 1)
+                for _, o in ipairs(outs) do
+                    local fname = "AMP_Loose_" .. o
+                    _G[fname] = _G[fname] or function(self)
+                        if AMP and AMP.World and AMP.World.looseFired then AMP.World.looseFired(self, o) end
+                    end
+                    e:RedirectOutput(o, fname, e)
+                end
+            end
+        end
+    end
+end
+
+function HK.isLoose(e, output)
+    local names = (HK.LOOSE[GetMapName()] or {})[e:GetClassname()]
+    for _, o in ipairs(names and names[HK.bare(e)] or {}) do
+        if o == output then return true end
+    end
+    return false
+end
+
+-- true the first time
+function HK.looseOnce(e, output)
+    local attr = "amp_lo_" .. output
+    if e:Attribute_GetIntValue(attr, 0) == 1 then return false end
+    e:Attribute_SetIntValue(attr, 1)
+    return true
+end
+
+function W.looseFired(e, output)
+    if not active() or not e or not IsValidEntity(e) or not HK.looseOnce(e, output) then return end
+    send("io", refOf(e), output)
+end
+
+-- another player's did: so does ours. True if it was about one of these.
+function HK.looseHeard(e, ref, output)
+    if not HK.isLoose(e, output) then return false end
+    if not HK.looseReady(e) then
+        W.skip("in io", ref, output, "too early here")
+        return true
+    end
+    if HK.looseOnce(e, output) then
+        local p = Entities:GetLocalPlayer()
+        e:FireOutput(output, p, e, nil, 0)
+        HK.keepOpen(e, output)
+    else
+        W.skip("in io", ref, output, "happened here already")
+    end
+    return true
+end
+
+-- The other way round: something shared that also shuts the way in behind whoever did it. Run for another player, it
+-- would shut out someone who isn't in yet, with no way to open it from outside. These inputs, right after, keep ours
+-- open; doing it ourselves shuts it as always.
+-- map -> name of what they worked -> output -> { name, input }...
+HK.KEEP_OPEN = {
+    -- (shooting the padlock also shuts the way back to the valve, which whoever is still behind has to come through)
+    a2_drainage = { ["3338_2522_padlock"] = { OnTakeDamage = { { "3338_clip_brush_for_wheel_backtrack", "Disable" } } } },
+    -- (the breaker in the headcrab pit: the way in closes, and is locked 5 seconds after. Unlocked, it opens by hand.)
+    a3_hotel_interior_rooftop = { room1_lights_circuitbreaker_switch = { OnCompletionB = {
+        { "blackcrabarea_entrancedoor_lock_relay", "Disable" } } } },
+    -- (the locker in the shed: a clip in its doorway until the drone's scene, which starts when you look from inside)
+    a3_c17_processing_plant = { ["254_16189_locker_hack_plug"] = { OnPuzzleSuccess = {
+        { "scanner_return_clip_door", "Disable" } } } },
+    -- (the console at the top of the tower)
+    a4_c17_water_tower = { tractor_beam_console = { OnConsoleStarted = {
+        { "platoform_door_clip", "Disable" }, { "platform_door", "DisableCollision" } } } },
+}
+HK.KEEP_OPEN_AFTER = 0.2      -- (the level's own inputs have run by then)
+
+function HK.keepOpen(e, output)
+    local undo = ((HK.KEEP_OPEN[GetMapName()] or {})[HK.bare(e)] or {})[output]
+    for _, u in ipairs(undo or {}) do
+        for _, name in ipairs({ u[1], "[PR#]" .. u[1] }) do
+            for _, t in ipairs(Entities:FindAllByName(name)) do
+                dbg("keeping %s open: we may not be in yet", u[1])
+                DoEntFireByInstanceHandle(t, u[2], "", HK.KEEP_OPEN_AFTER, nil, nil)
+            end
         end
     end
 end
@@ -1164,8 +1438,10 @@ local function animState(e)
 end
 
 local function animTouched(e, holding)
+    if W.isShut(e) then return end
     local st = animState(e)
-    if st.remote then return end   -- someone else is working it
+    st.holding = holding
+    if st.remote then return end   -- someone else is working it (ours from when they stop: see renderAnims)
     st.driveUntil = Time() + (holding and 3600 or AI_DRIVE)
 end
 
@@ -1190,6 +1466,9 @@ local function sendAnims(now)
     for e, st in pairs(W.anims) do
         if not IsValidEntity(e) then
             W.anims[e] = nil
+        elseif not st.remote and not st.holding and now < (st.driveUntil or 0) and HK.levelMoves(e) then
+            -- (let go of, and the level shuts it behind us: the others' stays as we left it)
+            st.driveUntil = nil
         elseif not st.remote and now < (st.driveUntil or 0) then
             local v = e:GetCycle()
             if not st.lastV or math.abs(v - st.lastV) > 0.0005 then st.lastV, st.lastChange = v, now end
@@ -1244,6 +1523,7 @@ local function renderAnims(now)
                 -- the stream ended and we've played it out: it's anyone's again
                 if now - st.lastRecv > 1.0 and rt >= snaps[#snaps].t then
                     st.remote, st.snaps, st.applied, st.lastV, st.sent = nil, {}, nil, nil, nil
+                    if st.holding then st.driveUntil = now + 3600 end   -- (we took hold of it meanwhile)
                 end
             end
         end
@@ -1253,10 +1533,12 @@ end
 local function onAnimMsg(from, ref, v, pos)
     local e = resolve(ref)
     if not e or e:GetClassname() ~= "prop_animinteractable" then return end
-    if HK.cabDoorApart(e) then return end
+    if HK.cabDoorApart(e) or W.isShut(e) then return end
     local st = animState(e)
     local now = Time()
-    if now < (st.driveUntil or 0) and from > myId() then return end   -- we're working it too and win ties
+    -- we're working it too and win ties. (In VR only while it's in our hand: one we had let go of kept ignoring
+    -- the others for 20 seconds, so a window the host had tried stayed shut there when the guest opened it.)
+    if now < (st.driveUntil or 0) and (st.holding or not A.isVR) and from > myId() then return end
     st.driveUntil = nil
     st.remote = from
     st.lastRecv = now
@@ -1318,6 +1600,7 @@ end
 local function fireTrigger(t, ref, act)
     W.ioQuiet["tg " .. ref] = Time() + IO_ECHO
     W.tgFiredAt = Time()
+    W.shutBehind(t)
     t:FireOutput("OnStartTouch", act, t, nil, 0)
     t:FireOutput("OnTrigger", act, t, nil, 0)
     -- a trigger_once that fired remotely mustn't fire again when we walk through it
@@ -1783,8 +2066,10 @@ local function onOutput(ref, output, from)
     local e = resolve(ref)
     if not e then return end
     local class = e:GetClassname()
+    if HK.looseHeard(e, ref, output) then return end
     local allowed = IO_SET[class]
     if not allowed or not allowed[output] then return W.skip("in io", ref, output, "not shared for %s", class) end
+    if W.panelOpened(e, ref, output, from) then return end
     if TRIGGERS[class] then       -- (not shared: see onLocalOutput; an older build may still send them)
         dbg("not replaying %s %s %s: our own copy fires when we get there", class, ref, output)
         return
@@ -1797,7 +2082,11 @@ local function onOutput(ref, output, from)
         dbg("not closing %s %s: only our own level shuts doors on us", class, ref)
         return
     end
+    -- Nor is "fully open": all it does in the campaign is lock the tunnel gates open (a1_intro_world_2), and a gate
+    -- that's still shut here would be locked shut. Ours says so itself when it gets there.
+    if output == "OnFullyOpen" and DOOR_CLASSES[class] then return end
     if HK.leftBehind(from, e, ref, output) then return end
+    if W.isShut(e) then return W.skip("in io", ref, output, "the level shut ours behind us") end
     if HK.cabDoorApart(e) then return W.skip("in io", ref, output, "their lift's door, and ours is elsewhere") end
     local id = ref .. " " .. output
     local now = Time()
@@ -1824,6 +2113,7 @@ local function onOutput(ref, output, from)
         e:FireOutput(output, p, e, nil, 0)
     end
     if class == "prop_animinteractable" and output:sub(1, 13) == "OnCompletionA" then animCompleted(e) end
+    HK.keepOpen(e, output)
 end
 
 -- a use we're replaying runs NoVR's script, which often goes on to use other things nearby (a lock
@@ -2678,7 +2968,7 @@ end
 -- it a moment ago: the host may not have heard yet)
 local function onPropAudit(ref, pos, ax, ay, az)
     local e = resolve(ref)
-    if not e or not propClass(e) or held(e) then return end
+    if not e or not propClass(e) or held(e) or W.panelIsOpen(e) then return end
     local st = W.props[e]
     if st and (st.owner or st.remote or Time() < (st.quietUntil or 0) + 3) then return end
     local a = e:GetAngles()
@@ -2786,6 +3076,7 @@ function W.Tick(now, p)
         scanProps(now, p)
     end
     sendOwned(now)
+    W.tickPanels(now)
     renderRemote(now)
     HK.sendGrenades(now, p)
     HK.renderGrenades(now)

@@ -23,6 +23,8 @@ github.com/Requiem-Software/AlyxMP (GPL-3.0, upstream author "Hiorac") v0.6.2, c
   commands, VR specifics and engine quirks, each tagged with its source. Look things up here before guessing.
 - `docs/agent/SCRIPTED_MOMENTS.md`: every trigger in the campaign that closes something behind a player, and every
   interactable that locks itself once done (from the map data).
+- `docs/agent/BLOCKERS.md`: everything that can stand in a player's way, what was wrong and why the rest is fine.
+  `devtools/scan_blockers.py` finds it and prints only what isn't handled or listed there; a clean run prints counts.
 - `docs/agent/REVIEW_2026-12.md`: a full code review (December 2026), a snapshot; the plan says which findings are
   still open.
 
@@ -66,7 +68,8 @@ github.com/Requiem-Software/AlyxMP (GPL-3.0, upstream author "Hiorac") v0.6.2, c
 - Check entity classes, models, outputs and event fields against the game's files (`devtools/vpkgrep.py`) rather
   than guessing. `devtools/ents.py` dumps a map's entities and outputs. `alyxmp/trigger_rules.lua` (the ambush
   triggers that fire for everyone at once) is generated: rerun `devtools/gen_trigger_rules.py` after a game
-  update instead of editing it.
+  update instead of editing it. After a game update, or a change to what the mod shares, run
+  `devtools/scan_blockers.py` too.
 - The user's reports are examples, not the full list: fix the general cause and check the whole campaign (the
   map data) for the same pattern.
 
@@ -109,7 +112,7 @@ on load, `-ampdebug`/`-condebug` found there are moved into the Debug log checkb
 `devtools/luatest/` runs the real, unmodified mod Lua (Lua 5.1 via lupa) in two connected games (host id 1, guest
 id 2, both VR) against a fake HL:Alyx engine, with a launcher-style relay. Run it after any Lua change:
 `devtools\luatest\run.ps1` (creates the venv on first use) or
-`devtools\luatest\.venv\Scripts\python -I devtools\luatest\run_tests.py`. 135 tests pass; no known-bug (`xfail`)
+`devtools\luatest\.venv\Scripts\python -I devtools\luatest\run_tests.py`. 171 tests pass; no known-bug (`xfail`)
 markers are left. For a new fix, write a test that fails on the old code and passes on the new.
 - world.lua's main chunk is at Lua 5.1's 200-locals limit: put new helpers in a table (`HK`, `W`), not new
   top-level locals. main.lua code above a local's definition reaches it through `A` (for example

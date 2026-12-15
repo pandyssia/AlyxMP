@@ -57,6 +57,7 @@ Lua A.Emit(...) -> print "[AMP]<verb> ..."            main.lua:95
 | `devtools/luatest/`, `devtools/vpkgrep.py` | **fork:** offline two-game test harness for the Lua; VPK reader for the game's files |
 | `devtools/gen_trigger_rules.py` | **fork:** writes `alyxmp/trigger_rules.lua` (the ambush triggers, see "Triggers and outputs") from the maps: `python -I devtools\gen_trigger_rules.py "<HLA>\game\hlvr\maps" mod\game\hlvr\scripts\vscripts\alyxmp\trigger_rules.lua` |
 | `devtools/ents.py`, `devtools/scan_scripted.py` | **fork:** map entity dumper (compiled entity lumps: binary KV3 + LZ4, hashed keyvalues, outputs) and the scan behind `docs/agent/SCRIPTED_MOMENTS.md` |
+| `devtools/scan_blockers.py` | **fork:** the other way round: what can block a player, traced back to what opens and shuts it, against what world.lua shares; `docs/agent/BLOCKERS.md` |
 
 ## How the mod loads
 - The installer copies the Lua scripts to `<HLA>/game/hlvr/scripts/vscripts/alyxmp/` and appends
@@ -185,6 +186,20 @@ the matching input (`Press`/`Open`/`Close`/`Break`) or `FireOutput`.
 - **fork:** a remote `OnCompletion*` of a `prop_animinteractable` first runs `settleAnim`: ours is set to the
   sender's last streamed value (`st.lastRemoteV`), its `Position` fired, and `SetReturnToCompletionAmount` set so
   it doesn't spring back, before the completion outputs (which often lock it) run.
+- **fork: panels** (`HK.PANELS`: 4 vent covers and windows climbed through). When ours gets to its trigger, we send
+  `io <trigger> OnStartTouch` then `pr <panel>` (at once if the level freezes it, else 0.7 s later, still in the
+  hand). The others mark theirs open (`amp_open`, saved), run the trigger's outputs and put the panel there; while it's
+  open, `p`/`pr`/`pa` for it are ignored. Any other `trigger_multiple` output is still never shared.
+- **fork: single things that open the way** (`HK.LOOSE`: map, class, name, outputs). For classes whose outputs aren't
+  shared (a padlock's `OnTakeDamage`, a handle's `OnPhysGunPickup`...). Sent as `io` whatever caused it and from
+  however far, run once per game (`amp_lo_<output>`, saved).
+- **fork: ways kept open** (`HK.KEEP_OPEN`: map, what was worked, output, inputs). After replaying one of these for
+  another player, 0.2 s later, inputs that undo it shutting the way in. `OnFullyOpen` of doors is never replayed.
+- **fork: shut behind** (`HK.SHUT_BEHIND`: Russell's window). Once its trigger fired here, ours (`amp_shut`, saved) is
+  neither streamed, followed nor replayed. `HK.LEVEL_ANIMS`: after we let go of an interactable, one of these
+  sequences playing on it means the level is moving it, so it isn't streamed.
+- **fork:** in VR the lower player id wins a tie over an interactable only while it's in their hand (`st.holding`);
+  someone who grabs one while following another player's takes over once that stream ends.
 - Which triggers and interactables in the campaign this matters for: `docs/agent/SCRIPTED_MOMENTS.md`.
 - **fork:** `func_physical_button` hooks `OnIn`/`OnOut` too (the campaign wires 69 connections to `OnIn`, 6 to
   `OnPressed`) and replays each as that output, not `Press`. The `amp_io` mark holds the hook version

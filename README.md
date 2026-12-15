@@ -144,6 +144,7 @@ installer lands in `dist/AlyxMP-Setup.exe`.
 - [docs/VR_IMPROVEMENT_PLAN.md](docs/VR_IMPROVEMENT_PLAN.md): where each reported problem stands, findings, plan.
 - [docs/agent/SCRIPTED_MOMENTS.md](docs/agent/SCRIPTED_MOMENTS.md): every scripted spot in the campaign that can
   shut out a second player, from the map data.
+- [docs/agent/BLOCKERS.md](docs/agent/BLOCKERS.md): everything that can block a player, and who opens it.
 - [devtools/luatest](devtools/luatest/README.md): runs the real mod scripts in two fake connected games, no
   headset needed: `devtools\luatest\run.ps1`.
 - `devtools/ents.py`: prints what a map's doors, buttons and triggers are wired to, read from the game's files

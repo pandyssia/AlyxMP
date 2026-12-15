@@ -1857,3 +1857,358 @@ def test_without_the_debug_log_none_of_it_is_printed():
     s.run(0.3)
     assert not debug_lines(s.guest, "")
     assert s.errors() == {}
+
+
+# ---------------------------------------------------------------------------------------------------
+# windows and vent covers opened by hand and climbed through (positions and names from the map data)
+
+VENT = (540.9, -2331.5, -108.9)
+VENT_OPEN = (540.9, -2331.5, -68.9)
+
+
+def vent_session():
+    """a1_intro_world: the vent cover slides up without friction; at the top it sets off a trigger that stops its
+    motion and lets the player climb through. (The trigger's own connections aren't modelled: see level_opens.)"""
+    sc = Scenario(map="a1_intro_world")
+    sc.add("prop_physics_override", key="panel", name="[PR#]563_vent_door", origin=VENT,
+           model="models/industrial/industrial_vent_cover001.vmdl")
+    sc.add("trigger_multiple", key="trig", name="[PR#]563_vent_door_trigger", origin=(541.4, -2331.5, -53.9))
+    sc.place_player("host", (500, -2331, -170)).place_player("guest", (480, -2300, -170))
+    s = Session(sc)
+    s.run(0.5)
+    return s
+
+
+def lift_panel(s, g, pos, freeze):
+    """g's player pushes the panel up by hand; at the top the level's trigger fires for it."""
+    panel = g.e("panel")
+    start = g.origin(panel)
+    g.set_velocity(panel, (0, 0, 40))
+    for i in range(1, 11):
+        g.set_origin(panel, tuple(a + (b - a) * i / 10 for a, b in zip(start, pos)))
+        s.run(0.05)
+    if freeze:
+        panel.DisableMotion(panel)
+    g.fire_output(g.e("trig"), "OnStartTouch", activator=panel)
+    g.set_velocity(panel, (0, 0, 0))
+
+
+@pytest.mark.parametrize("opener", ["host", "guest"])
+def test_vent_opened_by_either_player_stays_open_for_both(opener):
+    s = vent_session()
+    me, other = (s.host, s.guest) if opener == "host" else (s.guest, s.host)
+    other.record_output(other.e("trig"), "OnStartTouch")
+    lift_panel(s, me, VENT_OPEN, True)
+    s.run(8.0)                                     # rest, audits
+    panel = other.e("panel")
+    assert other.frozen(panel)                     # held up there, as the level holds the opener's
+    assert abs(other.origin(panel)[2] - VENT_OPEN[2]) < 1
+    assert len(other.outputs_fired(other.e("trig"), "OnStartTouch")) == 1     # climbing through is on
+    assert me.frozen(me.e("panel"))
+    assert len([m for m in s.sent(kind="io")]) == 1
+    assert s.errors() == {}
+
+
+def test_open_vent_is_never_pulled_shut_by_the_other_player():
+    s = vent_session()
+    lift_panel(s, s.guest, VENT_OPEN, True)
+    s.run(1.0)
+    panel = s.guest.e("panel")
+    ref = s.guest.ref_of(panel)
+    for kind in ("p", "pr", "pa"):
+        s.inject(2, 1, "%s %s %.1f %.1f %.1f 0.0 0.0 0.0" % ((kind, ref) + VENT))
+        s.run(3.5)
+        assert abs(s.guest.origin(panel)[2] - VENT_OPEN[2]) < 1, kind
+        assert s.guest.frozen(panel), kind
+    assert s.errors() == {}
+
+
+def test_vent_lifted_partway_still_follows_and_falls_like_any_object():
+    s = vent_session()
+    h, g = s.host.e("panel"), s.guest.e("panel")
+    s.host.set_velocity(h, (0, 0, 40))
+    for i in range(1, 8):
+        s.host.set_origin(h, (VENT[0], VENT[1], VENT[2] + 3 * i))
+        s.run(0.05)
+    assert s.guest.origin(g)[2] > VENT[2] + 6
+    s.host.set_velocity(h, (0, 0, 0))
+    s.run(2.0)
+    assert not s.guest.frozen(g)
+    assert s.sent(kind="io") == []
+    assert s.errors() == {}
+
+
+def sliding_window_session():
+    """a3_station_street: a brush window on a slide; the mod doesn't follow brushes as objects."""
+    sc = Scenario(map="a3_station_street")
+    sc.add("func_physbox", key="panel", name="[PR#]2860_window_sliding1", origin=(1448, -1378, 185), model="maps/w.vmdl")
+    sc.add("trigger_multiple", key="trig", name="[PR#]2860_window_sliding_trigger", origin=(1448, -1380, 228))
+    sc.place_player("host", (1448, -1420, 130)).place_player("guest", (1400, -1420, 130))
+    s = Session(sc)
+    s.run(0.5)
+    return s
+
+
+@pytest.mark.parametrize("opener", ["host", "guest"])
+def test_sliding_window_opened_by_either_player_opens_for_both(opener):
+    s = sliding_window_session()
+    me, other = (s.host, s.guest) if opener == "host" else (s.guest, s.host)
+    other.record_output(other.e("trig"), "OnStartTouch")
+    lift_panel(s, me, (1448, -1378, 225), False)
+    me.set_origin(me.e("panel"), (1448, -1378, 229))          # still in the hand: a little further
+    s.run(2.0)
+    panel = other.e("panel")
+    assert abs(other.origin(panel)[2] - 229) < 1
+    assert not other.frozen(panel)                            # it can be worked like before
+    assert len(other.outputs_fired(other.e("trig"), "OnStartTouch")) == 1
+    # shut by hand over there, it stays open here; ours can be shut and opened again ourselves
+    me.fire_output(me.e("trig"), "OnEndTouch", activator=me.e("panel"))
+    me.set_origin(me.e("panel"), (1448, -1378, 185))
+    s.run(2.0)
+    assert abs(other.origin(panel)[2] - 229) < 1
+    assert s.errors() == {}
+
+
+def test_panel_touching_its_trigger_at_level_start_is_not_an_opening():
+    s = sliding_window_session()
+    s.host.fire_output(s.host.e("trig"), "OnStartTouch", activator=s.host.e("panel"))
+    s.run(2.0)
+    assert s.sent(kind="io") == [] and s.sent(kind="pr") == []
+    assert s.errors() == {}
+
+
+def entry_window_session():
+    """a1_intro_world_2: the window into Russell's. A trigger 188 units past it shuts and locks it."""
+    sc = Scenario(map="a1_intro_world_2")
+    sc.add("prop_animinteractable", key="win", name="[PR#]russell_entry_window", origin=(-1728, 316, 114),
+           model="models/interaction/anim_interact/window_apartment/window_apartment.vmdl")
+    sc.add("trigger_once", key="trig", name="[PR#]russell_window_trigger", origin=(-1728, 128, 144),
+           mins="-32 -32 -64", maxs="32 32 64")
+    sc.place_player("host", (-1728, 350, 66)).place_player("guest", (-1700, 380, 66))
+    s = Session(sc)
+    s.run(0.5)
+    return s
+
+
+def work(s, g, value, release=True):
+    win = g.e("win")
+    g.fire_output(win, "OnInteractStart")
+    for i in range(1, 11):
+        win.SetCycle(win, value * i / 10)
+        s.run(0.05)
+    if release:
+        g.fire_output(win, "OnInteractStop")
+        s.run(0.2)
+
+
+def completion(g):
+    vals = fired_inputs(g, g.e("win"), "SetCompletionValue")
+    return float(vals[-1]) if vals else None
+
+
+@pytest.mark.parametrize("opener", ["host", "guest"])
+@pytest.mark.parametrize("how", ["trigger", "animation"])
+def test_window_the_level_shuts_behind_us_stays_open_for_the_other_player(opener, how):
+    s = entry_window_session()
+    me, other = (s.host, s.guest) if opener == "host" else (s.guest, s.host)
+    work(s, me, 1.0)
+    s.run(1.0)
+    assert completion(other) == 1.0
+    win = me.e("win")
+    me.teleport_player((-1728, 128, 80))           # in, within the 20 seconds its movement was still ours to send
+    if how == "trigger":
+        me.fire_output(me.e("trig"), "OnTrigger")
+    else:
+        win._seq = "choreo_window_close"
+    for v in (0.0, 0.3, 0.6, 0.2):
+        win.SetCycle(win, v)
+        s.run(0.3)
+    s.run(2.0)
+    assert completion(other) == 1.0
+    assert s.errors() == {}
+
+
+def test_window_shut_behind_us_ignores_the_other_player_opening_theirs():
+    s = entry_window_session()
+    s.host.teleport_player((-1728, 128, 80))
+    s.host.fire_output(s.host.e("trig"), "OnTrigger")
+    s.run(0.5)
+    win = s.host.e("win")
+    s.host.record_output(win, "OnCompletionA_Forward")
+    work(s, s.guest, 1.0)
+    s.guest.fire_output(s.guest.e("win"), "OnCompletionA_Forward")
+    s.run(1.0)
+    assert completion(s.host) is None
+    assert s.host.outputs_fired(win, "OnCompletionA_Forward") == []
+    assert s.errors() == {}
+
+
+def test_guest_can_open_a_window_the_host_only_tried():
+    """The host let go of it a moment ago: it's no longer theirs, so theirs follows the guest's hand."""
+    s = entry_window_session()
+    work(s, s.host, 0.2)
+    s.run(2.0)
+    s.guest.e("win").SetCycle(s.guest.e("win"), 0.2)
+    work(s, s.guest, 1.0)
+    s.run(1.0)
+    assert completion(s.host) == 1.0
+    assert s.errors() == {}
+
+
+def test_window_grabbed_while_the_other_lets_go_is_ours_once_they_stop():
+    s = entry_window_session()
+    work(s, s.host, 0.2)                           # (the guest still follows it for a second)
+    win = s.guest.e("win")
+    s.guest.fire_output(win, "OnInteractStart")
+    s.run(2.0)
+    for v in (0.4, 0.7, 1.0):
+        win.SetCycle(win, v)
+        s.run(0.2)
+    s.run(1.0)
+    assert completion(s.host) == 1.0
+    assert s.errors() == {}
+
+
+# What devtools/scan_blockers.py found (docs/agent/BLOCKERS.md): single things that open the way, in classes whose
+# outputs aren't shared; and shared ones that shut the way in on a player who isn't in yet.
+LOOSE = [
+    ("a1_intro_world_2", "prop_physics", "621_5007_padlock", "OnTakeDamage"),
+    ("a2_pistol", "prop_physics", "9074_rebar", "OnTakeDamage"),
+    ("a2_train_yard", "prop_physics_override", "combine_console_handle", "OnPhysGunPickup"),
+    ("a3_station_street", "trigger_multiple", "control_door_1_lock_trigger", "OnTrigger"),
+    ("a3_hotel_underground_pit", "scripted_sequence", "seq_hcr_escape_to_arena", "OnEndSequence"),
+    ("a4_c17_water_tower", "func_physbox", "2679_6664_phys_grate_01", "OnDamaged"),
+]
+
+
+def one_thing_session(map, cls, name):
+    sc = Scenario(map=map)
+    sc.add(cls, key="it", name="[PR#]" + name, origin=(0, 0, 40))
+    sc.place_player("host", (1500, 0, 0)).place_player("guest", (1600, 0, 0))      # (shot from far away)
+    s = Session(sc)
+    s.run(0.5)
+    for g in (s.host, s.guest):
+        for out in ("OnTakeDamage", "OnPhysGunPickup", "OnTrigger", "OnEndSequence", "OnDamaged", "OnFullyOpen"):
+            g.record_output(g.e("it"), out)
+    return s
+
+
+@pytest.mark.parametrize("doer", ["host", "guest"])
+@pytest.mark.parametrize("map,cls,name,output", LOOSE)
+def test_what_opens_the_way_for_one_opens_it_for_both_once(map, cls, name, output, doer):
+    s = one_thing_session(map, cls, name)
+    me, other = (s.host, s.guest) if doer == "host" else (s.guest, s.host)
+    me.fire_output(me.e("it"), output)
+    s.run(1.0)
+    assert len(other.outputs_fired(other.e("it"), output)) == 1
+    s.run(6.0)                                     # well past the checks for repeats
+    me.fire_output(me.e("it"), output)
+    other.fire_output(other.e("it"), output)       # (the other does it too: nothing comes back)
+    s.run(1.0)
+    assert len(other.outputs_fired(other.e("it"), output)) == 2
+    assert len(me.outputs_fired(me.e("it"), output)) == 2
+    assert s.errors() == {}
+
+
+def van_session(guest_crashed=True):
+    """a1_intro_world_2: the crashed van. Putting Russell's headset on triggers a relay that opens the way out; the
+    drone flies the headset in, so each game first sees it somewhere else."""
+    sc = Scenario(map="a1_intro_world_2")
+    sc.add("logic_relay", key="relay", name="[PR#]relay_put_on_headphones", origin=(-1378, 2348, -66))
+    sc.place_player("host", (-1368, 2320, -90)).place_player("guest", (-1360, 2310, -90))
+    s = Session(sc)
+    s.run(0.5)
+    sets = {}
+    for g, at in ((s.host, (-1373, 2320, 2)), (s.guest, (-1500, 2400, 80))):
+        if g is s.host or guest_crashed:
+            sets[g.name] = g.spawn("prop_russell_headset", name="[PR#]russell_headset", origin=at)
+    s.run(3.0)
+    for g in (s.host, s.guest):
+        g.record_output(g.e("relay"), "OnTrigger")
+    return s, sets
+
+
+@pytest.mark.parametrize("first", ["host", "guest"])
+def test_headset_on_opens_the_van_for_both(first):
+    s, _ = van_session()
+    me, other = (s.host, s.guest) if first == "host" else (s.guest, s.host)
+    me.fire_output(me.e("relay"), "OnTrigger")
+    s.run(1.0)
+    assert len(other.outputs_fired(other.e("relay"), "OnTrigger")) == 1
+    assert s.errors() == {}
+
+
+def test_headset_on_waits_for_a_player_whose_van_has_not_crashed_yet():
+    s, _ = van_session(guest_crashed=False)
+    s.host.fire_output(s.host.e("relay"), "OnTrigger")
+    s.run(1.0)
+    assert s.guest.outputs_fired(s.guest.e("relay"), "OnTrigger") == []
+    s.guest.fire_output(s.guest.e("relay"), "OnTrigger")       # later, with their own
+    s.run(1.0)
+    assert len(s.guest.outputs_fired(s.guest.e("relay"), "OnTrigger")) == 1
+    assert s.errors() == {}
+
+
+def test_grabbing_the_headset_leaves_the_other_players_alone():
+    sc = Scenario(map="a1_intro_world_2")
+    sc.add("prop_russell_headset", key="set", name="[PR#]russell_headset", origin=(-1373, 2320, -60))
+    sc.place_player("host", (-1368, 2320, -90)).place_player("guest", (-1360, 2310, -90))
+    s = Session(sc)
+    s.run(0.5)
+    s.guest.record_output(s.guest.e("set"), "OnPlayerUse")
+    before = s.guest.origin(s.guest.e("set"))
+    s.host.fire_output(s.host.e("set"), "OnPlayerUse", s.host.player)
+    s.host.fire_event("physgun_pickup", entindex=s.host.e("set").GetEntityIndex(s.host.e("set")))
+    for i in range(10):
+        s.host.set_origin(s.host.e("set"), (-1373 + 4 * i, 2320, -50))
+        s.run(0.1)
+    s.run(1.0)
+    assert s.guest.outputs_fired(s.guest.e("set"), "OnPlayerUse") == []
+    assert s.guest.origin(s.guest.e("set")) == before
+    assert s.errors() == {}
+
+
+def test_ordinary_objects_taking_damage_stay_our_own():
+    s = one_thing_session("a1_intro_world_2", "prop_physics", "car_windscreen")
+    s.host.fire_output(s.host.e("it"), "OnTakeDamage")
+    s.run(1.0)
+    assert s.guest.outputs_fired(s.guest.e("it"), "OnTakeDamage") == []
+
+
+def test_a_gate_fully_open_for_one_is_not_locked_shut_for_the_other():
+    """a1_intro_world_2's tunnel exit gates lock themselves once fully open."""
+    s = one_thing_session("a1_intro_world_2", "prop_door_rotating_physics", "tunnel_exit_gate_left")
+    s.host.teleport_player((0, 40, 0))
+    s.run(0.2)
+    s.host.fire_output(s.host.e("it"), "OnFullyOpen")
+    s.run(1.0)
+    assert s.guest.outputs_fired(s.guest.e("it"), "OnFullyOpen") == []
+    assert s.errors() == {}
+
+
+@pytest.mark.parametrize("map,cls,name,output,kept", [
+    ("a2_drainage", "prop_physics", "3338_2522_padlock", "OnTakeDamage",
+     [("func_brush", "3338_clip_brush_for_wheel_backtrack", "Disable")]),
+    ("a3_hotel_interior_rooftop", "prop_animinteractable", "room1_lights_circuitbreaker_switch", "OnCompletionB",
+     [("logic_relay", "blackcrabarea_entrancedoor_lock_relay", "Disable")]),
+    ("a3_c17_processing_plant", "info_hlvr_holo_hacking_plug", "254_16189_locker_hack_plug", "OnPuzzleSuccess",
+     [("func_brush", "scanner_return_clip_door", "Disable")]),
+    ("a4_c17_water_tower", "hlvr_vault_tractor_beam_console", "tractor_beam_console", "OnConsoleStarted",
+     [("func_brush", "platoform_door_clip", "Disable"), ("prop_dynamic", "platform_door", "DisableCollision")]),
+])
+def test_the_way_in_stays_open_for_whoever_is_not_in_yet(map, cls, name, output, kept):
+    sc = Scenario(map=map)
+    sc.add(cls, key="it", name="[PR#]" + name, origin=(0, 0, 40))
+    for i, (c, n, _) in enumerate(kept):
+        sc.add(c, key="k%d" % i, name="[PR#]" + n, origin=(200, 0, 40))
+    sc.place_player("host", (30, 0, 0)).place_player("guest", (600, 0, 0))
+    s = Session(sc)
+    s.run(0.5)
+    s.guest.record_output(s.guest.e("it"), output)
+    s.host.fire_output(s.host.e("it"), output)
+    s.run(1.0)
+    assert len(s.guest.outputs_fired(s.guest.e("it"), output)) == 1      # (it still counts for them)
+    for i, (_, _, inp) in enumerate(kept):
+        assert len(fired_inputs(s.guest, s.guest.e("k%d" % i), inp)) == 1
+        assert fired_inputs(s.host, s.host.e("k%d" % i), inp) == []      # whoever did it: as always
+    assert s.errors() == {}

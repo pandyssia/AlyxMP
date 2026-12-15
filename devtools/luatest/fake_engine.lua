@@ -267,7 +267,7 @@ function E:StopThink(name) self._thinks[name or "default"] = nil end
 
 function E:GetCycle() return self._cycle end
 function E:SetCycle(c) self._cycle = c end
-function E:GetSequence() return "" end
+function E:GetSequence() return self._seq or "" end
 function E:SetGraphParameterInt(k, v) self._graph[k] = v end
 E.SetGraphParameterFloat = E.SetGraphParameterInt
 E.SetGraphParameterBool = E.SetGraphParameterInt

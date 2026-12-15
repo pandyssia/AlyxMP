@@ -33,8 +33,20 @@ switching on, **Go to them**, batteries, hacking puzzle unlocks, health stations
   own? (It shouldn't move or float.)
 
 **Scripted doors and sequences**
-- [ ] One player goes through a scripted door first. The other should see "<name> went on ahead - catch up to
-  them", and the door should stay open until they're through it. Known spots: **Russell's lab entrance**, **the
+- [ ] The **vent** before Eli's hallway (chapter 1): one of you opens it. Does it stay up for both, and can both climb
+  through? Another time, let the other player open it.
+- [ ] The **window** into Russell's building: one opens it and climbs in (it shuts behind them). Does the other's stay
+  open? If they shut it, can they open it again? Try it both ways round.
+- [ ] Later: the sliding windows in the station street and the hotel, and the processing plant's vent.
+- [ ] The **crashed van** (chapter 1): one of you puts on Russell's headset. Does the van open for both, does the other's
+  headset go away, and can both climb out? Does the drone then open the tunnel gates?
+- [ ] **Padlocks**: one of you shoots a padlock off a door. Is the door unlocked for both? Try one with the other player
+  far away. (The first: the gate at the end of chapter 1, after Russell's lab.)
+- [ ] Train yard, control room: one of you pulls the console's handle out. Does the forcefield go for both?
+- [ ] Station street, keycard doors: one of you uses the card. Is the door unlocked for both?
+- [ ] Hotel, the headcrab pit: one of you throws the breaker while the other is still outside. Can the other open the
+  door and get in? The same for the locker in the processing plant's shed.
+- [ ] One player goes through a scripted door first. For the other, the door should stay open until they're through it. Known spots: **Russell's lab entrance**, **the
   gravity glove room**, **crank-driven roller doors** (chapters 2-3: the door should be open for the other
   player without cranking).
 - [ ] Anyone trapped anywhere: where, and who went first? Use **Go to them** to get through. Does the story then
