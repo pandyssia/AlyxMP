@@ -47,6 +47,7 @@ Lua A.Emit(...) -> print "[AMP]<verb> ..."            main.lua:95
 | `src/Launcher/GameLink.cs` | Parses `[AMP]` lines into events; launches the game through `steam -applaunch` (`-vconsole -vconport`, plus `-novr` flags for NoVR, plus `Settings.LaunchExtras()`: the LAN mode / Debug log checkboxes and `settings.txt` `extra=`) |
 | `src/Launcher/VConClient.cs` | VConsole2 protocol client |
 | `src/Launcher/MainForm.cs` | WinForms UI. **fork:** the left side follows the session (`RefreshButtons`): name/host/join before one; during one, the host's buttons (go to, bring, send world, checkpoint) and join address, or the guest's (go to, reload host's world = `Session.Stuck`). `Target()` = the picked player, or the only other one. The Game box (launch, or the game's state and level, `GameState`: green only when the mod in it is ready and the same version; red after 60 s without a console link or without the mod; stop hosting / leave) and the right side (players, log, settings) stay put. `ConfirmForm` (large buttons, No is the default) asks before stopping, leaving, closing the window, sending the world and restarting the checkpoint. No chat, no Save now. `Session.Problem` (a failed join, a lost connection) shows in red at the top until the next try. "reset to defaults" (Settings box, only outside a session; `ResetDefaults`): port, UPnP, network listing, LAN mode, Debug log. "Games on your network" list, "Show on my network" host option, LAN mode / Debug log checkboxes and Save logs (`SaveLogs`, `FindConsoleLog`); no NoVR or Windowed checkbox (always launches in VR) |
+| `src/Launcher/PlayLogs.cs` | **fork:** the launcher's log file, the build id, and what Save logs copies (see "tracing a report") |
 | `src/Launcher/Lan.cs` | **fork:** LAN discovery. Host broadcast once a second on UDP 27421: `AMPLAN1\tproto\tname\tmap\tplayers\tmax\tpw\tport\tcode`, sent to each adapter's broadcast address, 255.255.255.255 and loopback. The listener validates every field, uses the sender's IP, expires entries after 4 s, and keeps one entry per port+code (preferring an address on one of our subnets). Driven from `MainForm.RefreshLan` (500 ms refresh). |
 | `src/Launcher/Upnp.cs`, `Updater.cs`, `MenuKeys.cs`, `Settings.cs` | UPnP, self-update (GitHub SHA-256 check; **fork:** checks pandyssia/AlyxMP's releases, not upstream's), NoVR ESC key hook, settings |
 | `src/Common/ModFiles.cs` | Everything written into the game folder (hooks, NoVR patches, HUD VPK, auto-reload weapon scripts) |
@@ -117,7 +118,7 @@ The launcher also parses engine lines: `Saving game to`, `ExecuteSave(`, `Restor
 ## `amp_*` console commands (launcher -> Lua)
 `amp_cfg key value` (mp, role host|client, id, me, sw/sh screen size, settings switches) · `amp_p id name` ·
 `amp_rm id` · `amp_clear` · `amp_s id <state>` · `amp_f id weapon` · `amp_w ~ from kind args ~ ...` ·
-`amp_zs` · `amp_go zoneId` · `amp_k` (legacy) · `amp_msg secs text` · `amp_chat name text` · `amp_hold 0|1 names` ·
+`amp_info text` · `amp_mark player clock` · `amp_zs` · `amp_go zoneId` · `amp_k` (legacy) · `amp_msg secs text` · `amp_chat name text` · `amp_hold 0|1 names` ·
 `amp_near x y z yaw` · `amp_unload` · `amp_hello` · `amp_trigger` (NoVR fire alias) · `+amp_turn`/`-amp_turn`,
 `amp_carry_drop` (NoVR) · `amp_menu`, `amp_menu_click`/`unclick` (NoVR).
 Spaces inside text are sent as `_`. The console splits arguments at `:`, so payloads use `|`.
@@ -283,6 +284,20 @@ MEDIUM-6), every VR item event's fields, held marks, held-back triggers, quest c
 (`fell:`). Also logged only: health stations (`item_healthcharger` outputs with the vials next to it, and the
 `player_using_healthstation`/`health_station_open` events; stations aren't synced, each world uses its own), and
 the gun in hand with its child entities on `weapon_switch` and `player_upgraded_weapon` (`W.LogGun`).
+
+**fork: tracing a report through the logs** (2026-12-15). Start from a marker, then follow the event:
+1. `MARK` lines: either player pressed **Mark problem** (`Session.Mark`, `Msg.Mark`, `amp_mark`). Both launcher logs
+   and both console logs get it, with the presser's clock (`HH-mm-ss.fff`): compare it to the line's own time for the
+   clocks' offset. The console also lists the entities within 300 units and the triggers waiting for us.
+2. The sender's console: `out io ...`, or `io <ref> <output> skipped: <why>` (`W.skip`, the same one at most every 10 s).
+3. The host's launcher log: `dropped from player N: <kind>, <why>` (`Session.Dropped`; 20 lines a minute, streamed
+   kinds only counted), and the once-a-minute `status:` line (levels, positions, ping, drop counts).
+4. The receiver's console: `in ...` with what it found, then `in io ... skipped: <why>` if nothing was done with it.
+- `session role=... build=...` is in both logs on every map. `build` (`PlayLogs.BuildId`: the launcher and the game
+  scripts) is equal on both PCs when both ran the same AlyxMP-Setup; on a join the host warns both if not.
+- `PlayLogs` writes the launcher's log to `%APPDATA%\AlyxMP\launcher.log` as it happens (`Session.Trace` lines go only
+  there). **Save logs** copies both logs from the last four-hour silence on, without addresses, join codes, the Windows
+  user folder or the PC's name. Player names stay.
 
 ## Session behaviors (Session.cs)
 - **Join:** the guest connects, the host sends a Challenge, the guest answers with Hello and its proof, and the

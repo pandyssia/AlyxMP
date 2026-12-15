@@ -15,7 +15,8 @@ all in one evening. Afterwards, send the logs from both PCs.
 
 ## Moments to watch for
 
-Write down roughly where it happened (the chapter, or "just after the elevator") and who it happened to.
+**When something goes wrong, press Mark problem** in the launcher as soon as you can (from SteamVR's desktop view; either
+player, once is enough). It marks the moment in both PCs' logs. Then write down what happened in a few words.
 
 **Confirmed working in earlier sessions** (only note it if it breaks): the games-on-your-network list, LAN mode
 switching on, **Go to them**, batteries, hacking puzzle unlocks, health stations (each player uses their own).
@@ -73,10 +74,9 @@ switching on, **Go to them**, batteries, hacking puzzle unlocks, health stations
 
 ## After the session: the logs
 
-On each PC, right after playing, press **Save logs** in the launcher's Game box, before closing the launcher (its
-own log is only kept while it's open). It makes a folder on the desktop under `AlyxMP logs`, named with the date,
-`host` or `guest` and the player's name, holding `console.log` (the game's console with the debug log, without the
-controller spam) and `launcher.log`. The folder opens when it's done.
+On each PC, press **Save logs** in the launcher's Settings box. It makes a folder on that PC's desktop with the game's and
+the launcher's logs from this play session, without internet addresses, join codes, the Windows user folder or the PC's
+name. (Player names stay in.) Closing the launcher first, or a crash, loses nothing.
 
 Copy both PCs' folders to one place and say where they are, with your notes. If the launcher says it found no
 console log, **Debug log** wasn't ticked when the game started.

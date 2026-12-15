@@ -150,8 +150,48 @@ function W.logStream(dir, kind, ref)
     local key = dir .. kind .. tostring(ref)
     local now = Time()
     if now < (W.logged[key] or 0) then return false end
-    W.logged[key] = now + W.LOG_EVERY
+    W.logNext(key, now + W.LOG_EVERY)
     return true
+end
+
+function W.logNext(key, at)
+    W.loggedCount = (W.loggedCount or 0) + 1
+    if W.loggedCount > 5000 then W.logged, W.loggedCount = {}, 0 end
+    W.logged[key] = at
+end
+
+-- why something did nothing: the other half of "the door didn't open for me". The same one at most every
+-- 10 s, since the maps' own scripts set these off all the time.
+function W.skip(what, ref, output, why, ...)
+    if not debugging() then return end
+    local key = "skip" .. what .. tostring(ref) .. tostring(output) .. why
+    if Time() < (W.logged[key] or 0) then return end
+    W.logNext(key, Time() + 10)
+    dbg("%s %s %s skipped: " .. why, what, tostring(ref), tostring(output or ""), ...)
+end
+
+-- "Mark problem" in either launcher: what was around us when somebody said something's wrong. Entities by name
+-- and place, not by ref: looking a ref up records it, and the log mustn't change what happens.
+function W.Mark(from, clock)
+    local p = Entities:GetLocalPlayer()
+    if not debugging() or not p then return end
+    local o = p:GetOrigin()
+    dbg("MARK by player %s at %s on their clock: we're at %.0f,%.0f,%.0f on %s, health %d", tostring(from), tostring(clock),
+        o.x, o.y, o.z, A.map, p:GetHealth())
+    local near = {}
+    for _, e in ipairs(Entities:FindAllInSphere(o, 300)) do
+        local class = e:GetClassname()
+        if W.SHARED_IO[class] or W.SHARED_TRIGGERS[class] or class:sub(1, 4) == "npc_" or class:sub(1, 5) == "item_" then
+            table.insert(near, { e = e, class = class, d = (e:GetCenter() - o):Length() })
+        end
+    end
+    table.sort(near, function(a, b) return a.d < b.d end)
+    for i = 1, math.min(#near, 15) do
+        local n = near[i]
+        local c = n.e:GetOrigin()
+        dbg("MARK near: %s '%s' %.0f away at %.0f,%.0f,%.0f", n.class, n.e:GetName(), n.d, c.x, c.y, c.z)
+    end
+    for ref in pairs(W.pendingTg) do dbg("MARK waiting for us: trigger %s", ref) end
 end
 
 local function send(...)
@@ -876,6 +916,7 @@ local IO_INPUTS = {
 }
 for _, c in ipairs(CONSTRAINTS) do IO_INPUTS[c] = { OnBreak = "Break" } end
 local TRIGGERS = { trigger_once = true, trigger_multiple = true, trigger_look = true }
+W.SHARED_IO, W.SHARED_TRIGGERS = IO_SET, TRIGGERS   -- (for W.Mark)
 -- remote door outputs that are never replayed (onOutput)
 local DOOR_CLASSES = { func_door = true, func_door_rotating = true, prop_door_rotating = true,
     prop_door_rotating_physics = true }
@@ -927,8 +968,9 @@ end
 function AMP_WorldTriggerFired(self, args)
     if A.World ~= W or not active() or not self or not IsValidEntity(self) then return end
     local p = Entities:GetLocalPlayer()
-    if not p or not localCause(self, args, p) then return end
+    if not p then return end
     local ref = refOf(self)
+    if not localCause(self, args, p) then return W.skip("tg", ref, nil, "not set off by us") end
     W.pendingTg[ref] = nil        -- (we got there ourselves)
     local id = "tg " .. ref
     local now = Time()
@@ -959,9 +1001,13 @@ local function onLocalOutput(output, self, args)
     if hold then
         if W.holdEchoed(id) then return end
         local st = W.anims[self]
-        if st and st.remote then return end      -- (a lever following theirs)
+        if st and st.remote then return W.skip("io", ref, output, "follows player %s's", tostring(st.remote)) end
     elseif W.onPlayersGear(self) then return end
-    if not localCause(self, args, p) then return end
+    if not localCause(self, args, p) then
+        local act = args and args.activator
+        return W.skip("io", ref, output, "not our doing (%.0f away, set off by %s)", (self:GetCenter() - p:EyePosition()):Length(),
+            act and IsValidEntity(act) and act:GetClassname() or "nothing")
+    end
     W.ioQuiet[id] = now + (hold and 0.02 or self:GetClassname() == "trigger_multiple" and TRIGGER_REPEAT or 0.25)
     if control then W.liftWorked(self) end
     send("io", ref, output)
@@ -1303,7 +1349,9 @@ end
 
 local function onTrigger(ref, from, how)
     local t = resolve(ref)
-    if not t or t:GetClassname() ~= "trigger_once" then return end
+    if not t or t:GetClassname() ~= "trigger_once" then
+        return W.skip("in tg", ref, nil, t and "it's a %s here" or "not here (already fired, or never was)", t and t:GetClassname())
+    end
     local p = Entities:GetLocalPlayer()
     if not p then return end
     -- (a catch-up after loading the level: it all happened before we got here, so it happens now - with
@@ -1736,7 +1784,7 @@ local function onOutput(ref, output, from)
     if not e then return end
     local class = e:GetClassname()
     local allowed = IO_SET[class]
-    if not allowed or not allowed[output] then return end
+    if not allowed or not allowed[output] then return W.skip("in io", ref, output, "not shared for %s", class) end
     if TRIGGERS[class] then       -- (not shared: see onLocalOutput; an older build may still send them)
         dbg("not replaying %s %s %s: our own copy fires when we get there", class, ref, output)
         return
@@ -1749,12 +1797,15 @@ local function onOutput(ref, output, from)
         dbg("not closing %s %s: only our own level shuts doors on us", class, ref)
         return
     end
-    if HK.leftBehind(from, e, ref, output) or HK.cabDoorApart(e) then return end
+    if HK.leftBehind(from, e, ref, output) then return end
+    if HK.cabDoorApart(e) then return W.skip("in io", ref, output, "their lift's door, and ours is elsewhere") end
     local id = ref .. " " .. output
     local now = Time()
     local _, control = W.liftControl(e)
     local hold = control == "hold"       -- (worked in quick short presses: every one counts)
-    if not W.journal and not hold and now - (W.ioSeen[id] or -100) < IO_DUPLICATE then return end  -- already happened here
+    if not W.journal and not hold and now - (W.ioSeen[id] or -100) < IO_DUPLICATE then
+        return W.skip("in io", ref, output, "just happened here already")
+    end
     W.ioSeen[id] = now
     if hold then
         local h = W.holdEcho[id]

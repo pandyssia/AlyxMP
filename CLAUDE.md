@@ -95,7 +95,10 @@ on load, `-ampdebug`/`-condebug` found there are moved into the Debug log checkb
 - **Debug log** (`Settings.DebugLog`, key `debuglog`) = `-ampdebug -condebug`: `[AMPDBG]` lines for everything the
   world sync does, the console written to `game\hlvr\console.log` (appended across launches, lines prefixed
   `MM/DD HH:MM:SS`). **Save logs** (`MainForm.SaveLogs`) copies it, without the HP Reverb controller spam
-  (`NoisyConsoleLine`), and the launcher's log to `Desktop\AlyxMP logs\<date>_<host|guest>_<name>\`.
+  (`NoisyConsoleLine`), and the launcher's log (`%APPDATA%\AlyxMP\launcher.log`) to `Desktop\AlyxMP logs\<date>_<host|guest>_<name>\`.
+- **Reading the logs:** look for `MARK` first (the launcher's **Mark problem** button), check `build=` is the same in
+  both, then follow the event: "tracing a report through the logs" in ARCHITECTURE.md. Development runs of the launcher
+  should set `ALYXMP_LOG` to another file.
 - **LAN: Auto/On/Off** (`Settings.LanMode`, key `lanmode`) switches LAN timing in the running game with
   `amp_cfg lan 1/0` (main.lua `timing()`, world.lua `propTiming()`). Auto (`Session.UpdateLan`/`NextLan`): on after
   3 ticks with every guest's ping under 15 ms, off after 3 over 30 ms or unknown. The host decides and tells its
@@ -106,7 +109,7 @@ on load, `-ampdebug`/`-condebug` found there are moved into the Debug log checkb
 `devtools/luatest/` runs the real, unmodified mod Lua (Lua 5.1 via lupa) in two connected games (host id 1, guest
 id 2, both VR) against a fake HL:Alyx engine, with a launcher-style relay. Run it after any Lua change:
 `devtools\luatest\run.ps1` (creates the venv on first use) or
-`devtools\luatest\.venv\Scripts\python -I devtools\luatest\run_tests.py`. 131 tests pass; no known-bug (`xfail`)
+`devtools\luatest\.venv\Scripts\python -I devtools\luatest\run_tests.py`. 135 tests pass; no known-bug (`xfail`)
 markers are left. For a new fix, write a test that fails on the old code and passes on the new.
 - world.lua's main chunk is at Lua 5.1's 200-locals limit: put new helpers in a table (`HK`, `W`), not new
   top-level locals. main.lua code above a local's definition reaches it through `A` (for example

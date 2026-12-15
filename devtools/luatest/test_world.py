@@ -1799,3 +1799,61 @@ def test_messages_and_labels_are_only_drawn_without_a_headset(novr):
     if novr:
         assert any("joined the game" in t for t in texts)
     assert s.errors() == {}
+
+
+# ---- debug log: why nothing happened, and marked moments ----------------------------------------------
+def debug_lines(game, word):
+    game.drain()
+    return [l for l in game.lines if l.startswith("[AMPDBG]") and word in l]
+
+
+def test_the_log_says_why_an_output_was_not_shared():
+    sc = Scenario().add("func_button", key="far", name="far_button", origin=(5000, 0, 0))
+    s = Session(sc, cmdline=["-ampdebug"])
+    s.run(1.0)
+    b = s.guest.e("far")
+    for _ in range(5):
+        s.guest.fire_output(b, "OnPressed")
+        s.run(0.5)
+    assert not s.sent(src=2, kind="io")
+    assert len(debug_lines(s.guest, "not our doing")) == 1  # (once, not five times)
+    assert s.errors() == {}
+
+
+def test_the_log_says_why_a_message_did_nothing():
+    sc = Scenario().add("func_button", key="b", name="a_button", origin=(100, 0, 0))
+    s = Session(sc, cmdline=["-ampdebug"])
+    s.run(1.0)
+    s.inject(1, 2, "io %s OnNoSuchThing" % s.host.ref_of(s.host.e("b")))
+    s.inject(1, 2, "tg nowhere@1,2,3 p")
+    s.run(0.3)
+    assert debug_lines(s.host, "not shared for func_button")
+    assert debug_lines(s.host, "not here")
+    assert s.errors() == {}
+
+
+def test_a_marked_problem_logs_what_is_around_without_changing_anything():
+    sc = Scenario().add("func_button", key="b", name="a_button", origin=(100, 0, 0))
+    sc.add("func_button", key="far", name="far_button", origin=(5000, 0, 0))
+    s = Session(sc, cmdline=["-ampdebug"])
+    s.run(1.0)
+    before = len(s.sent())
+    s.host.exec("amp_mark 2 21-04-11.250")
+    s.host.exec("amp_info role=host id=1 build=1a2b3c4d")
+    s.run(0.3)
+    assert debug_lines(s.host, "MARK by player 2 at 21-04-11.250")
+    assert debug_lines(s.host, "MARK near: func_button 'a_button'")
+    assert not debug_lines(s.host, "MARK near: func_button 'far_button'")
+    assert debug_lines(s.host, "build=1a2b3c4d")
+    assert len(s.sent()) == before
+    assert s.errors() == {}
+
+
+def test_without_the_debug_log_none_of_it_is_printed():
+    s = Session(Scenario().add("func_button", key="far", origin=(5000, 0, 0)))
+    s.run(1.0)
+    s.guest.fire_output(s.guest.e("far"), "OnPressed")
+    s.guest.exec("amp_mark 2 21-04-11.250")
+    s.run(0.3)
+    assert not debug_lines(s.guest, "")
+    assert s.errors() == {}

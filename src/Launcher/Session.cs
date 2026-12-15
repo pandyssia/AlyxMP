@@ -66,6 +66,8 @@ namespace AlyxMP
 
         public event Action Changed;
         public event Action<string> Log;
+        /// <summary>For the log file only: what helps to find a bug, and nobody needs to read while playing.</summary>
+        public event Action<string> Trace;
         public event Action<string, string> Chat;
 
         readonly GameLink game;
@@ -96,6 +98,7 @@ namespace AlyxMP
             { Msg.Kill, new double[] { 10, 20 } }, { Msg.Zone, new double[] { 5, 10 } },
             { Msg.SyncRequest, new double[] { 0.1, 2 } }, { Msg.Arrived, new double[] { 1, 4 } },
             { Msg.Pong, new double[] { 4, 8 } }, { Msg.SaveRequest, new double[] { 0.1, 1 } },
+            { Msg.Mark, new double[] { 0.5, 3 } },
         };
         static readonly double[] LanWorldLimit = { 360, 1000 };
         static readonly double[] WorldEventLimit = { 80, 800 };   // a guest's one-off world events (AllowedWorld)
@@ -469,6 +472,10 @@ namespace AlyxMP
             if (game.IsVR) game.Send("hlvr_auto_dismiss_loading 1");
             // in a shared game nobody's world may stop: opening the console (NoVR binds it to C) mustn't pause
             game.Send("sv_pause_on_console_open 0");
+            var info = $"role={(!Active ? "none" : IsHost ? "host" : "guest")} id={MyId} protocol={Proto} version={ModFiles.Label} " +
+                $"build={PlayLogs.BuildId(hla)} lan={(lanOn ? "on" : "off")} lanmode={Prefs?.LanMode} vr={(game.IsVR ? 1 : 0)} map={game.Map ?? "-"}";
+            Trace?.Invoke("session " + info);
+            game.Send("amp_info " + Clean.Chat(info));
             // the player list shows your own name too, in a session or not
             var me = Clean.Name(Prefs?.Name ?? "");
             if (me != null) game.Send("amp_cfg me " + me.Replace(' ', '_'));
@@ -525,7 +532,76 @@ namespace AlyxMP
         {
             if (!Limits.TryGetValue(type, out var lim)) return true;
             if (!p.Limits.TryGetValue(type, out var b)) p.Limits[type] = b = new Bucket(lim[0], lim[1]);
-            return b.Take() || CountDrop(p, type);
+            if (b.Take()) return true;
+            Dropped(p.Id, type.ToString(), "too fast", null);
+            return CountDrop(p, type);
+        }
+
+        // what was thrown away since the last status line (why + kind -> how many); the log names the first few
+        readonly Dictionary<string, int> drops = new Dictionary<string, int>();
+        int dropLines;
+
+        /// <summary>
+        /// Notes a message that went nowhere: without this, a press the host never passed on looks the same in both
+        /// logs as one that was never sent. One-off events get a line each (up to 20 a minute), streams are counted.
+        /// </summary>
+        void Dropped(int from, string kind, string why, string detail)
+        {
+            var key = why + " " + kind;
+            if (drops.Count > 50 && !drops.ContainsKey(key)) key = "other";
+            drops.TryGetValue(key, out var n);
+            drops[key] = n + 1;
+            if (Streamed(kind) || kind == nameof(Msg.State) || dropLines >= 20) return;
+            dropLines++;
+            Trace?.Invoke($"dropped from player {from}: {kind}, {why}{(detail == null ? "" : ": " + Clean.Chat(detail))}");
+        }
+
+        static bool Streamed(string kind) => kind == "p" || kind == "pr" || kind == "ai" || kind == "gn" || kind == "lp"
+            || kind == "np" || kind == "nh" || kind == "na" || kind == "pa";
+
+        static string Kind(string payload)
+        {
+            int sp = payload.IndexOf(' ');
+            var kind = Clean.Chat(sp < 0 ? payload : payload.Substring(0, sp));
+            return kind.Length > 12 ? kind.Substring(0, 12) : kind;
+        }
+
+        /// <summary>One line a minute: who's where, how far apart the PCs are, and what was lost.</summary>
+        void TraceStatus()
+        {
+            var who = players.Values.Select(p =>
+            {
+                var at = p.IsLocal || p.Last == null ? "" : FormattableString.Invariant($" at {p.Last.X:0},{p.Last.Y:0},{p.Last.Z:0}");
+                return $"player {p.Id}{(p.IsLocal ? " (us)" : "")} on {(p.IsLocal ? game.Map : p.Last?.Map ?? p.Map) ?? "-"}{at}"
+                    + (p.IsLocal || p.PingMs < 0 ? "" : $" ping {p.PingMs} ms");
+            });
+            Trace?.Invoke($"status: {string.Join("; ", who)}; LAN {(lanOn ? "on" : "off")}; "
+                + (drops.Count == 0 ? "nothing dropped" : "dropped " + string.Join(", ", drops.Select(d => $"{d.Value}x {d.Key}"))));
+            drops.Clear();
+            dropLines = 0;
+            var over = game.TakeOverflows();
+            if (over != null) Trace?.Invoke(over);
+        }
+
+        // ------------------------------------------------------------------ Mark problem
+
+        /// <summary>The player says something just went wrong: every log gets the moment, with both PCs' clocks.</summary>
+        public void Mark() => Post(() =>
+        {
+            var clock = DateTime.Now.ToString("HH-mm-ss.fff", System.Globalization.CultureInfo.InvariantCulture);
+            OnMark(MyId, clock);
+            if (!Active) return;
+            if (IsHost) Broadcast(Msg.Mark, $"{MyId}\t{clock}");
+            else server?.Send(Msg.Mark, clock);
+        });
+
+        void OnMark(int from, string clock)
+        {
+            var name = from == MyId ? "you" : players.TryGetValue(from, out var p) ? p.Name.Replace('_', ' ') : "another player";
+            Log?.Invoke($"Problem marked by {name}.");
+            Trace?.Invoke($"MARK by player {from}, {clock} on their clock");
+            game.Send($"amp_mark {from} {clock}");
+            TraceStatus();
         }
 
         /// <summary>
@@ -630,6 +706,15 @@ namespace AlyxMP
                     Log?.Invoke($"Heads up: {np.Name} has a different Half-Life: Alyx build ({f[4]} vs {GamePaths.BuildId(hla)}). Saves may not load for them.");
                 if (f.Length > 5 && f[5] != (ModFiles.NoVRInstalled(hla) ? ModFiles.NoVRVersion(hla) : "-"))
                     Log?.Invoke($"Heads up: {np.Name} has a different NoVR version ({f[5]}).");
+                var theirs = Clean.Build(f.Length > 6 ? f[6] : null);
+                var ours = PlayLogs.BuildId(hla);
+                Trace?.Invoke($"player {np.Id} has AlyxMP build {theirs ?? "unknown"}, we have {ours}");
+                if (theirs != ours)
+                {
+                    const string mix = "Heads up: you have different builds of AlyxMP. Install the same AlyxMP-Setup on both PCs.";
+                    Log?.Invoke(mix);
+                    conn.Send(Msg.Notice, mix);
+                }
                 SendRoster();
                 Publish();
                 return;
@@ -691,12 +776,33 @@ namespace AlyxMP
                 case Msg.World:
                     // only what a player can cause, well-formed, and near where they are
                     var wp = Clean.GuestWorld(Text(body), out var where);
-                    if (wp == null) return;
+                    if (wp == null)
+                    {
+                        var bad = Text(body);
+                        Dropped(p.Id, Kind(bad), "not allowed", bad);
+                        return;
+                    }
                     var wkind = wp.Substring(0, wp.IndexOf(' ') < 0 ? wp.Length : wp.IndexOf(' '));
-                    if (!AllowedWorld(p, wkind) || !Plausible(p, wkind, where)) return;
+                    if (!AllowedWorld(p, wkind))
+                    {
+                        Dropped(p.Id, wkind, "too fast", wp);
+                        return;
+                    }
+                    if (!Plausible(p, wkind, where))
+                    {
+                        Dropped(p.Id, wkind, p.Last == null ? "before their position was known" : p.Last.Map != game.Map
+                            ? $"on {p.Last.Map} while we're on {game.Map ?? "no level"}" : "too far from them", wp);
+                        return;
+                    }
                     Broadcast(Msg.World, $"{p.Id}\t{wp}", p);
                     QueueWorld(p.Id, wp);
                     RecordJournal(p.Id, wp);
+                    break;
+                case Msg.Mark:
+                    var mark = Clean.Clock(Text(body));
+                    if (mark == null) return;
+                    OnMark(p.Id, mark);
+                    Broadcast(Msg.Mark, $"{p.Id}\t{mark}", p);
                     break;
                 case Msg.SaveRequest:
                     HostSave($"{p.Name.Replace('_', ' ')} saved the game");
@@ -939,7 +1045,7 @@ namespace AlyxMP
                     if (MyId != 0 || text.Length != 32) return;
                     var novr = ModFiles.NoVRInstalled(hla) ? ModFiles.NoVRVersion(hla) : "-";
                     server?.Send(Msg.Hello, string.Join("\t", Proto, ModFiles.Version, myName,
-                        JoinProof.Proof(joinCodeGiven, joinPassword, text, Proto), GamePaths.BuildId(hla), novr));
+                        JoinProof.Proof(joinCodeGiven, joinPassword, text, Proto), GamePaths.BuildId(hla), novr, PlayLogs.BuildId(hla)));
                     break;
                 case Msg.Welcome:
                     if (MyId != 0 || !int.TryParse(text, out var myId) || myId < 2) return;
@@ -1062,6 +1168,14 @@ namespace AlyxMP
                     if (id != 0 && id != MyId && wp != null && (id == 1 || !Clean.HostOnlyWorld(wp))
                         && HostPlayer?.Last != null && HostPlayer.Last.Map == game.Map)
                         QueueWorld(id, wp);
+                    else if (f.Length > 1 && id != MyId)
+                        Dropped(id, Kind(f[1]), wp == null ? "not allowed" : HostPlayer?.Last == null ? "before the host's position was known"
+                            : HostPlayer.Last.Map != game.Map ? $"the host is on {HostPlayer.Last.Map}, we're on {game.Map ?? "no level"}"
+                            : "not theirs to say", f[1]);
+                    break;
+                case Msg.Mark:
+                    var mark = f.Length > 1 ? Clean.Clock(f[1]) : null;
+                    if (mark != null && id != MyId && players.ContainsKey(id)) OnMark(id, mark);
                     break;
                 case Msg.Notice:
                     Note(Clean.Chat(text));
@@ -1581,6 +1695,7 @@ namespace AlyxMP
             if (IsHost) HostTick(now);
             else ClientTick(now);
             UpdateLan();
+            if (ticks % 60 == 0) TraceStatus();
             Publish();
         }
 

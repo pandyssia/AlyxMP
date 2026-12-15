@@ -41,6 +41,7 @@ namespace AlyxMP
                          //      so the join code and password never cross the network
         SaveRequest = 25,// C>H  -     a guest pressed Save in the in-game menu: the host saves (its world is everyone's)
         Lan = 26,        // H>C  1|0   the host's LAN mode: a guest on Auto follows it (its allowance matches)
+        Mark = 27,       // C>H  clock ; H>C id \t clock   a player pressed Mark problem, and what their PC's clock says
     }
 
     /// <summary>
@@ -311,6 +312,14 @@ namespace AlyxMP
             var kind = s.Length > 2 && s[2] == ' ' ? s.Substring(0, 2) : "";
             return kind == "nh" || kind == "np" || kind == "ne" || kind == "na" || kind == "pa";
         }
+
+        static readonly Regex ClockRx = new Regex(@"^[0-9]{2}-[0-9]{2}-[0-9]{2}\.[0-9]{3}\z");
+
+        /// <summary>A time of day, HH-mm-ss.fff (the console would split it at colons).</summary>
+        public static string Clock(string s) => s != null && ClockRx.IsMatch(s) ? s : null;
+
+        static readonly Regex BuildRx = new Regex(@"^[0-9a-f]{8}\z");
+        public static string Build(string s) => s != null && BuildRx.IsMatch(s) ? s : null;
 
         public static string Zone(string s) => s == "-" || (s != null && ZoneRx.IsMatch(s)) ? s : null;
 

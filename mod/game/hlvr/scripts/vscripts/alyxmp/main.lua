@@ -1915,6 +1915,15 @@ reg("amp_cfg", function(key, value)
     end
 end)
 
+-- what's running, from the launcher, on every map: role, build, settings
+reg("amp_info", function(...)
+    if A.World then A.World.Debug("session %s", table.concat({ ... }, " ")) end
+end)
+
+reg("amp_mark", function(from, clock)
+    if A.World then A.World.Mark(from, clock) end
+end)
+
 reg("amp_p", function(id, name)
     getPuppet(tonumber(id)).name = name or ("Player" .. id)
 end)

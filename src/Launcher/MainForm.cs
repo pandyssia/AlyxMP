@@ -56,6 +56,7 @@ namespace AlyxMP
         readonly CheckBox debugCheck = Theme.Check("DEBUG LOG");
         readonly Panel debugBox = new Panel { BackColor = Theme.PanelHi, Cursor = Cursors.Hand };
         readonly Button saveLogsButton = Theme.Button("SAVE LOGS");
+        readonly Button markButton = Theme.Button("MARK PROBLEM");
         readonly LinkLabel resetLink = new LinkLabel { Text = "reset to defaults", AutoSize = false };
         bool savingLogs;
         readonly ToolTip tips = new ToolTip();
@@ -109,6 +110,7 @@ namespace AlyxMP
 
             game.Log += msg => Ui(() => AddLog(msg, Theme.Muted));
             session.Log += msg => Ui(() => AddLog(msg, Theme.Text));
+            session.Trace += PlayLogs.Write;
             // (nothing here sends chat any more, but another launcher may)
             session.Chat += (name, text) => Ui(() => AddLog($"{name}: {text}", Theme.Text));
             session.Changed += () => Ui(RefreshState);
@@ -135,6 +137,7 @@ namespace AlyxMP
                 }
             });
 
+            PlayLogs.Write($"---- launcher started: AlyxMP {ModFiles.Label}, build {PlayLogs.BuildId(hla)} ----");
             AddLog($"AlyxMP {ModFiles.Label} - Half-Life: Alyx at {hla}", Theme.Muted);
             if (!ModFiles.ModInstalled(hla))
                 AddLog("AlyxMP's game files are missing. Run AlyxMP-Setup.exe again.", Theme.Bad);
@@ -384,6 +387,12 @@ namespace AlyxMP
             var log = Theme.Section("Log", new Rectangle(450, 272, 430, 244));
             logBox.SetBounds(10, 26, 410, 208);
             log.Controls.Add(logBox);
+            // (in a session, under the log: RefreshButtons)
+            markButton.Font = Theme.Big;
+            markButton.SetBounds(10, 190, 410, 44);
+            markButton.Click += (s, e) => session.Mark();
+            tips.SetToolTip(markButton, "Press it when something just went wrong: it marks the moment in both players' logs.");
+            log.Controls.Add(markButton);
             Controls.Add(log);
         }
 
@@ -657,13 +666,13 @@ namespace AlyxMP
         /// <summary>
         /// Copies the game's console log (written with -condebug, which the Debug log box adds) and this launcher's
         /// log into a new folder on the desktop, then opens it, so a play session's logs are one folder to send.
+        /// Only the last session, without addresses and the like (PlayLogs).
         /// </summary>
         void SaveLogs()
         {
             if (savingLogs) return;
             savingLogs = true;
             saveLogsButton.Enabled = false;
-            var launcherLog = logBox.Text;
             var role = !session.Active ? "offline" : session.IsHost ? "host" : "guest";
             var who = new string((nameBox.Text.Trim().Length > 0 ? nameBox.Text.Trim() : "player")
                 .Where(c => char.IsLetterOrDigit(c) || c == '-' || c == '_').Take(24).ToArray());
@@ -672,20 +681,12 @@ namespace AlyxMP
             Task.Run(() =>
             {
                 System.IO.Directory.CreateDirectory(folder);
-                System.IO.File.WriteAllText(System.IO.Path.Combine(folder, "launcher.log"), launcherLog);
+                if (System.IO.File.Exists(PlayLogs.FilePath))
+                    PlayLogs.CopyLastSession(PlayLogs.FilePath, System.IO.Path.Combine(folder, "launcher.log"), line => false);
                 var console = FindConsoleLog(hla);
                 if (console == null) return (string)null;
-                // the game keeps the file open while it runs; lines the game repeats every frame are left out
-                using (var src = new System.IO.FileStream(console, System.IO.FileMode.Open, System.IO.FileAccess.Read,
-                    System.IO.FileShare.ReadWrite | System.IO.FileShare.Delete))
-                using (var reader = new System.IO.StreamReader(src, new System.Text.UTF8Encoding(false), true))
-                using (var writer = new System.IO.StreamWriter(System.IO.Path.Combine(folder, "console.log"), false,
-                    new System.Text.UTF8Encoding(false)))
-                {
-                    string line;
-                    while ((line = reader.ReadLine()) != null)
-                        if (!NoisyConsoleLine(line)) writer.WriteLine(line);
-                }
+                // (without the lines the game repeats every frame)
+                PlayLogs.CopyLastSession(console, System.IO.Path.Combine(folder, "console.log"), NoisyConsoleLine);
                 return console;
             }).ContinueWith(t => Ui(() =>
             {
@@ -924,6 +925,14 @@ namespace AlyxMP
             shareSection.Visible = host;
             bringButton.Visible = sendWorldButton.Visible = checkpointButton.Visible = host;
             reloadButton.Visible = active && !host;
+            markButton.Visible = active;
+            var logHeight = Theme.Px(active ? 156 : 208);
+            if (logBox.Height != logHeight)
+            {
+                logBox.Height = logHeight;
+                logBox.SelectionStart = logBox.TextLength;
+                logBox.ScrollToCaret();
+            }
             leaveButton.Visible = active;
             leaveButton.Text = host ? "STOP HOSTING" : "LEAVE";
             launchButton.Text = active ? "LAUNCH GAME" : LaunchText;
@@ -969,15 +978,11 @@ namespace AlyxMP
             if (label.ForeColor != color) label.ForeColor = color;
         }
 
-        // (development: set ALYXMP_LOG to a file path and the log is written there too)
-        static readonly string DevLog = Environment.GetEnvironmentVariable("ALYXMP_LOG");
-
         void AddLog(string text, Color color)
         {
             var line = DateTime.Now.ToString("HH:mm:ss  ") + text;
             Theme.AppendLine(logBox, line, color);
-            if (string.IsNullOrEmpty(DevLog)) return;
-            try { System.IO.File.AppendAllText(DevLog, line + Environment.NewLine); } catch (Exception) { }
+            PlayLogs.Write(text);
         }
 
         void Ui(Action a)

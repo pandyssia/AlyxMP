@@ -94,6 +94,15 @@ namespace AlyxMP
             };
         }
 
+        int cutShort, ignored;
+
+        /// <summary>Commands the game cut short or ignored for their length since the last call, or null for none.</summary>
+        public string TakeOverflows()
+        {
+            int cut = System.Threading.Interlocked.Exchange(ref cutShort, 0), ign = System.Threading.Interlocked.Exchange(ref ignored, 0);
+            return cut + ign == 0 ? null : $"the game cut short {cut} commands and ignored {ign} for their length";
+        }
+
         public void Start() => vcon.Start();
 
         public bool Send(string command) => vcon.Send(command);
@@ -119,6 +128,8 @@ namespace AlyxMP
             {
                 restoringSave = true;
             }
+            else if (line.Contains("overflows the argument buffer")) System.Threading.Interlocked.Increment(ref cutShort);
+            else if (line.Contains("Command too long")) System.Threading.Interlocked.Increment(ref ignored);
             else if (line.StartsWith("Unknown command: amp_"))
             {
                 RepairMod();
