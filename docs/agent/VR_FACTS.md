@@ -231,8 +231,8 @@ python -I devtools/ents.py "<HLA>/game/hlvr/maps/a1_intro_world_2.vpk" locker
   `m_keyValuesData` (a blob of MurmurHash2-keyed values, seed 0x31415926; names in `KNOWN_KEYS`, others print as
   `#hash`) and `m_connections` (`m_outputName`, `m_targetName`, `m_inputName`, `m_overrideParam`, `m_flDelay`,
   `m_nTimesToFire`).
-- Names print with the compiler's `[PR#]` prefab marker, in connections too. What the runtime name looks like
-  (with or without it) hasn't been checked: compare with `ent_find` or the debug log before matching names in Lua.
+- Names print with the compiler's `[PR#]` prefab marker, in connections too. In the game
+  the names come without it (session logs: `=4075_portaloo_door@...`); a leading `@` stays.
 - Brush volumes (triggers, clips) are models (`maps\<map>\entities\*.vmdl`): their size isn't in the keyvalues.
 - `devtools/scan_scripted.py <maps folder>` lists the moments that can shut out a second player; its output is
   `docs/agent/SCRIPTED_MOMENTS.md`. All maps take a few minutes.

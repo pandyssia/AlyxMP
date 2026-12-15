@@ -1774,13 +1774,17 @@ end
 function A.DoTeleportNear(x, y, z, yaw)
     local p = Entities:GetLocalPlayer()
     if not p then return end
-    local target = Vector(x, y, z)
-    if A.World and A.World.LiftSpot then target = A.World.LiftSpot(target) end
+    local target, inLift = Vector(x, y, z), false
+    if A.World and A.World.LiftSpot then target, inLift = A.World.LiftSpot(target) end
     local offsets = {
         Vector(56, 0, 0), Vector(-56, 0, 0), Vector(0, 56, 0), Vector(0, -56, 0),
         Vector(40, 40, 0), Vector(-40, 40, 0), Vector(40, -40, 0), Vector(-40, -40, 0),
         Vector(96, 0, 0), Vector(-96, 0, 0), Vector(0, 96, 0), Vector(0, -96, 0),
     }
+    -- (a cab is small: in one, where they stand or just beside it)
+    if inLift then
+        offsets = { Vector(24, 0, 0), Vector(-24, 0, 0), Vector(0, 24, 0), Vector(0, -24, 0), Vector(0, 0, 0) }
+    end
     local dest = nil
     for _, off in ipairs(offsets) do
         local pos = target + off
@@ -1812,7 +1816,12 @@ function A.DoTeleportNear(x, y, z, yaw)
             from.z, dest.x, dest.y, dest.z, found and "free spot beside them" or "no free spot: their own spot",
             now.x, now.y, now.z)
     end
-    if A.World and A.World.FirePendingTriggers then A.World.FirePendingTriggers("teleported to a player") end
+    local function fire()
+        if A.World and A.World.FirePendingTriggers then A.World.FirePendingTriggers("teleported to a player") end
+        return nil
+    end
+    -- (in a lift: once the move has held, so it doesn't leave before we're really in it)
+    if inLift and A.core then A.core:SetThink(fire, "amp_tp_fire", 1.0) else fire() end
 end
 
 -- Move the player (and in VR their play space with them), and stop them falling. Checked a moment later: a

@@ -1441,7 +1441,7 @@ STATION = "a3_station_street"
 def station(host=(851, 1928, -200), guest=(851, 1928, -200)):
     """The station's lift: cab at the bottom, its two buttons inside, one call button beside the shaft."""
     sc = Scenario(STATION)
-    pre = "[PR#]2_8127_elev_"
+    pre = "2_8127_elev_"
     sc.add("func_tracktrain", key="lift", name=pre + "base_ent", origin=(848, 1928, -200))
     sc.add("trigger_multiple", key="in", name=pre + "trigger_player_inside", origin=(851, 1928, -132),
            mins="-48 -48 -64", maxs="48 48 48")
@@ -1545,8 +1545,8 @@ def test_a_rider_whose_lift_left_is_shown_where_they_are():
 
 def test_quick_presses_of_a_held_lift_control_all_arrive():
     sc = Scenario("a4_c17_water_tower")
-    sc.add("func_tracktrain", key="crane", name="[PR#]mover_crane_3", origin=(2432, 5840, 128))
-    sc.add("func_physical_button", key="up", name="[PR#]lift_button_up", origin=(2714, 5930, -26))
+    sc.add("func_tracktrain", key="crane", name="mover_crane_3", origin=(2432, 5840, 128))
+    sc.add("func_physical_button", key="up", name="lift_button_up", origin=(2714, 5930, -26))
     sc.place_player("host", (2700, 5900, -60)).place_player("guest", (2700, 5960, -60))
     s = Session(sc)
     for o in ("OnIn", "OnOut"):
@@ -1623,3 +1623,113 @@ def test_a_barnacle_already_dead_here_is_killed_there():
     s.run(1.5)
     g = s.guest.e("b")
     assert not s.guest.valid(g) or not g.IsAlive(g)
+
+
+# ---- fixes from the third review (2026-12-14) ----------------------------------------------------------
+def test_being_aboard_works_when_the_trigger_gives_no_size():
+    """Most cab triggers start disabled: the engine may not report their bounds."""
+    s = station()
+    for g in (s.host, s.guest):
+        for k in ("_mins", "_maxs"):
+            g.e("in")[k] = g.lua.eval("Vector(0, 0, 0)")
+    s.host.fire_output(s.host.e("up"), "OnPressed")
+    s.run(0.5)
+    assert pressed(s.guest, "up") == 1
+    s.guest.teleport_player((600, 1928, -200))
+    s.run(4.0)
+    s.host.fire_output(s.host.e("up"), "OnPressed")
+    s.run(0.5)
+    assert pressed(s.guest, "up") == 1                     # outside: it stays
+    assert s.errors() == {}
+
+
+def test_a_lift_they_took_and_brought_back_is_not_sent_later():
+    s = station(guest=(600, 1928, -200))
+    s.host.fire_output(s.host.e("up"), "OnPressed")
+    s.run(0.5)
+    for z in (64, -200):
+        lift_to(s.host, z)
+        s.host.teleport_player((851, 1928, z))
+        s.run(1.5)
+    s.guest.A.TeleportNear(600, 1800, -200)
+    s.run(1.0)
+    assert pressed(s.guest, "up") == 0
+    assert s.errors() == {}
+
+
+def hotel_lift(guest):
+    """The hotel street's lift: a hand-worked door whose button unlocks once it's shut."""
+    sc = Scenario("a3_hotel_street")
+    sc.add("func_tracktrain", key="lift", name="elev_base_ent", origin=(2450, -862, 708))
+    sc.add("trigger_multiple", key="in", name="trigger_player_on_elev_2", origin=(2454, -862, 776),
+           mins="-40 -40 -60", maxs="40 40 40")
+    sc.add("func_button", key="button", name="elev_button_elevator", origin=(2436, -818, 751))
+    sc.add("prop_animinteractable", key="door", name="elev_anim_door", origin=(2416, -844, 700))
+    sc.add("logic_playerproxy", key="proxy", name="substation_player_proxy", origin=(2400, -800, 700))
+    sc.place_player("host", (2454, -862, 708)).place_player("guest", guest)
+    s = Session(sc)
+    s.guest.record_output(s.guest.e("door"), "OnCompletionA_Forward")
+    s.run(1.0)
+    return s
+
+
+def test_a_lift_left_behind_can_still_save_and_keeps_its_door():
+    s = hotel_lift(guest=(2200, -862, 708))
+    s.host.fire_output(s.host.e("button"), "OnPressed")
+    s.run(0.5)
+    fired = [f["input"] for f in s.guest.F.fired.values()]
+    assert "Press" not in fired and "SetEnableSaving" in fired
+    s.host.fire_output(s.host.e("door"), "OnCompletionA_Forward")      # they open theirs at the bottom
+    s.run(0.5)
+    assert s.guest.outputs_fired(s.guest.e("door"), "OnCompletionA_Forward") == []
+    assert s.errors() == {}
+
+
+def test_the_cab_door_is_shared_while_the_lifts_are_together():
+    s = hotel_lift(guest=(2200, -862, 708))
+    s.host.fire_output(s.host.e("door"), "OnCompletionA_Forward")
+    s.run(0.5)
+    assert len(s.guest.outputs_fired(s.guest.e("door"), "OnCompletionA_Forward")) == 1
+
+
+def test_a_late_echo_of_a_held_control_is_not_sent_back():
+    sc = Scenario("a4_c17_water_tower")
+    sc.add("func_tracktrain", key="crane", name="mover_crane_3", origin=(2432, 5840, 128))
+    sc.add("func_physical_button", key="up", name="lift_button_up", origin=(2714, 5930, -26))
+    sc.place_player("host", (2700, 5900, -60)).place_player("guest", (2700, 5960, -60))
+    s = Session(sc)
+    s.run(1.0)
+    # (the fake's hooks run at once: hold the echo back, as the engine may)
+    s.guest.lua.execute("AMP_REAL = AMP.World.OnLocalOutput; AMP.World.OnLocalOutput = function() end")
+    s.host.fire_output(s.host.e("up"), "OnIn")
+    s.run(0.5)
+    s.guest.lua.execute("AMP.World.OnLocalOutput = AMP_REAL")
+    s.guest.fire_output(s.guest.e("up"), "OnIn")           # the late echo
+    s.run(0.2)
+    assert s.sent(src=2, kind="io") == []
+    s.guest.fire_output(s.guest.e("up"), "OnIn")           # and then really pressed
+    s.run(0.2)
+    assert len(s.sent(src=2, kind="io")) == 1
+
+
+def test_both_garage_platforms_are_found_with_their_own_trigger():
+    sc = Scenario("a4_c17_parking_garage")
+    sc.add("func_tracktrain", key="elev", name="@elev_base_ent", origin=(0, -128, 538))
+    sc.add("trigger_multiple", key="t1", name="trigger_parent_player_to_elevator", origin=(-20, -123, 575))
+    sc.add("func_tracktrain", key="beam", name="mover_ufo_beam", origin=(1090, 678, 814))
+    sc.add("trigger_multiple", key="t2", name="trigger_parent_player_to_elevator", origin=(1090, 678, 886))
+    s = Session(sc)
+    s.run(1.0)
+    found = list(s.host.A.World.liftList.values())
+    trigs = {it["def"]["lift"]: it["trig"] for it in found if not isinstance(it, (str, int, float))}
+    assert s.host.same(trigs["@elev_base_ent"], s.host.e("t1"))
+    assert s.host.same(trigs["mover_ufo_beam"], s.host.e("t2"))
+
+
+def test_a_repeated_caught_message_makes_one_note():
+    s = barnacle_session()
+    ref = s.guest.ref_of(s.guest.e("b"))
+    for _ in range(5):
+        s.inject(1, 2, "bg %s 1" % ref)
+    s.run(0.2)
+    assert len([n for n in notes(s.host) if "caught by a barnacle" in n]) == 1

@@ -1025,6 +1025,7 @@ namespace AlyxMP
                         return;
                     }
                     lastSyncData = DateTime.UtcNow;
+                    joinSynced = true;      // (this is the host's world: no need to ask for it again)
                     OnSyncData(body);
                     break;
                 case Msg.SyncMap:

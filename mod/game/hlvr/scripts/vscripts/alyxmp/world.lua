@@ -956,7 +956,11 @@ local function onLocalOutput(output, self, args)
     if TRIGGERS[self:GetClassname()] then return end
     local _, control = W.liftControl(self)
     local hold = control == "hold"       -- (a hoist's control box is in the hand: not the player's gear)
-    if not hold and W.onPlayersGear(self) then return end
+    if hold then
+        if W.holdEchoed(id) then return end
+        local st = W.anims[self]
+        if st and st.remote then return end      -- (a lever following theirs)
+    elseif W.onPlayersGear(self) then return end
     if not localCause(self, args, p) then return end
     W.ioQuiet[id] = now + (hold and 0.02 or self:GetClassname() == "trigger_multiple" and TRIGGER_REPEAT or 0.25)
     if control then W.liftWorked(self) end
@@ -1203,6 +1207,7 @@ end
 local function onAnimMsg(from, ref, v, pos)
     local e = resolve(ref)
     if not e or e:GetClassname() ~= "prop_animinteractable" then return end
+    if HK.cabDoorApart(e) then return end
     local st = animState(e)
     local now = Time()
     if now < (st.driveUntil or 0) and from > myId() then return end   -- we're working it too and win ties
@@ -1374,28 +1379,34 @@ end
 --     the checks that drop repeated outputs would lose some of them, and the two lifts drift apart.
 --   lp  ref how x y z     our lift is here: how 1 = we're aboard, 2 = we worked it and it has stopped
 -- From the map data (devtools/ents.py). aboard: the trigger that attaches a player to the lift. cab: buttons
--- inside it. hold: controls worked by holding. (The intro's and the distillery's lifts are fakes that teleport
+-- inside it. hold: controls worked by holding. door: the cab's door, worked by hand. proxy: what turns saving back
+-- on when the lift arrives (closing the door turned it off). (The intro's and the distillery's lifts are fakes that teleport
 -- whoever stands in them, and look after themselves; the tanker yard's starts when you step in.)
 HK.LIFTS = {
     a3_station_street = { { lift = "2_8127_elev_base_ent", aboard = "2_8127_elev_trigger_player_inside",
         cab = { "2_8127_elev_button_floor_1", "2_8127_elev_button_floor_2" } } },
     a3_hotel_underground_pit = { { lift = "2_203_elev_base_ent", aboard = "2_203_elev_trigger_player_inside",
-        cab = { "2_203_elev_button_elevator" } } },
-    a3_hotel_street = { { lift = "elev_base_ent", aboard = "trigger_player_on_elev_2", cab = { "elev_button_elevator" } } },
+        cab = { "2_203_elev_button_elevator" }, door = "2_203_elev_anim_door" } },
+    a3_hotel_street = { { lift = "elev_base_ent", aboard = "trigger_player_on_elev_2", cab = { "elev_button_elevator" },
+        door = "elev_anim_door", proxy = "substation_player_proxy" } },
     a3_c17_processing_plant = { { lift = "1517_3301_lift_tracktrain_mover", aboard = "1517_3301_lift_trigger_player_inside",
         hold = { "lift_button_up", "lift_button_down" } } },
     a4_c17_parking_garage = { { lift = "@elev_base_ent", aboard = "trigger_parent_player_to_elevator",
-        cab = { "18918_5316_button_center_pusher" } } },
+        cab = { "18918_5316_button_center_pusher" } },
+        -- (the beam at the end: it starts by itself, only its riders need placing)
+        { lift = "mover_ufo_beam", aboard = "trigger_parent_player_to_elevator" } },
     a4_c17_tanker_yard = { { lift = "@elevator_train", aboard = "elev_trigger_player_inside" } },
     -- (the cranes' levers have no name: where they stand)
     a4_c17_water_tower = { { lift = "mover_crane_3", hold = { "lift_button_up", "lift_button_down" } },
         { lift = "mover_crane_1", lever = { 2638, 5881, -31 } }, { lift = "mover_crane_2", lever = { 2638, 5874, -31 } } },
 }
 HK.LIFT_SAME = 48             -- cabs closer than this count as at the same place for a rider (or we're in ours too)
+HK.CAB_HALF = 56              -- in a cab, when its trigger doesn't say how big it is: this close to its middle
 HK.LIFT_BEAT = 1              -- a rider whose lift stands still says so this often
 HK.LIFT_SILENT = 3            -- no word for this long: not riding any more
 HK.LIFT_FIX = { 2, 32 }       -- a crane that stopped this far from theirs is put where theirs is
-HK.HOLD_ECHO = 0.2            -- a replayed held control: our own hook's echo
+HK.HOLD_ECHO = 1.5            -- a replayed held control: our own hook's echo comes within this, once per replay
+W.holdEcho = {}               -- "ref output" -> { left, till }
 W.riders = {}                 -- player -> { l, snaps, last }: aboard a lift in their world
 W.liftWaits = {}              -- lift -> { name, from, outs }: a cab button they pressed without us aboard
 
@@ -1443,7 +1454,27 @@ function HK.lifts()
 end
 
 function HK.aboard(it, p)
-    return it.trig ~= nil and IsValidEntity(it.trig) and nearTrigger(it.trig, p)
+    if it.trig == nil or not IsValidEntity(it.trig) then return false end
+    -- attached by the level itself (the plant's attaches to the trigger)
+    local anchor = p:GetHMDAnchor()
+    local to = anchor and anchor:GetMoveParent()
+    local yes = to ~= nil and (to == it.e or to == it.trig)
+    if not yes then
+        local ok, mins, maxs = pcall(function() return it.trig:GetBoundingMins(), it.trig:GetBoundingMaxs() end)
+        if ok and mins and maxs and (maxs - mins):Length() > 1 then
+            yes = nearTrigger(it.trig, p)
+        else
+            -- (most of these start disabled, and one that is may not give its size: by where it is. They float
+            -- up to 82 units over the cab's floor)
+            local d = p:GetOrigin() - it.trig:GetOrigin()
+            yes = math.sqrt(d.x * d.x + d.y * d.y) < HK.CAB_HALF and d.z > -110 and d.z < 30
+        end
+    end
+    if yes ~= it.was then
+        it.was = yes
+        dbg("lift %s: %s", it.def.lift, yes and "we're aboard" or "we're not aboard")
+    end
+    return yes
 end
 
 -- the lift a control works: it, "cab" | "hold" (nil: none)
@@ -1476,6 +1507,26 @@ function W.liftWorked(e)
     W.liftWaits[it.e] = nil
 end
 
+-- our lift stayed behind or is under way while they work their cab's door: it isn't this door they're at. Ours
+-- would open on the move, or lock the button we still need.
+function HK.cabDoorApart(e)
+    if W.journal or e:GetClassname() ~= "prop_animinteractable" then return false end
+    for _, it in ipairs(HK.lifts()) do
+        if it.def.door and HK.bare(e) == it.def.door then
+            return W.liftWaits[it.e] ~= nil or (it.movedAt ~= nil and Time() - it.movedAt < 0.5)
+        end
+    end
+    return false
+end
+
+-- a held control's hook echoing a replay (one each)
+function W.holdEchoed(id)
+    local h = W.holdEcho[id]
+    if not h or h.left <= 0 or Time() > h.till then return false end
+    h.left = h.left - 1
+    return true
+end
+
 -- another player pressed a button in their cab: if we aren't in ours, it doesn't leave without us
 function HK.leftBehind(from, e, ref, output)
     local it, kind = W.liftControl(e)
@@ -1491,6 +1542,16 @@ function HK.leftBehind(from, e, ref, output)
         W.liftWaits[it.e] = wait
     end
     wait.outs[output] = true      -- (which ones fired: OnPressed, OnIn...)
+    -- (closing the cab's door turned saving off until the lift arrives, and ours isn't going: the host must be able to)
+    if it.def.proxy then
+        for _, q in ipairs(Entities:FindAllByClassname("logic_playerproxy")) do
+            if HK.bare(q) == it.def.proxy then DoEntFireByInstanceHandle(q, "SetEnableSaving", "", 0, nil, nil) end
+        end
+    end
+    -- (theirs is at another floor already: there's nothing to tell)
+    local r = W.riders[from]
+    local theirs = r and r.it.e == it.e and r.snaps[#r.snaps]
+    if theirs and (theirs.pos - it.e:GetOrigin()):Length() > HK.LIFT_SAME then return true end
     dbg("lift %s: %d left without us, ours stays (%s %s)", it.def.lift, from, ref, output)
     if Time() >= (it.nextNote or 0) then
         it.nextNote = Time() + 10
@@ -1510,6 +1571,8 @@ function HK.tickLifts(now, p)
         if not it.at or (o - it.at):Length() > 0.05 then it.movedAt = now end
         it.at = o
         local still = now - (it.movedAt or now) > 0.5
+        if it.movedAt == now and it.beenStill then W.liftWaits[it.e] = nil end   -- (ours went too, whatever sent it)
+        it.beenStill = still
         local aboard = HK.aboard(it, p)
         if aboard then
             local since = now - (it.sentAt or -100)
@@ -1534,7 +1597,8 @@ function HK.tickLifts(now, p)
             local d = (it.fix - o):Length()
             dbg("lift %s stopped %.1f from theirs", it.def.lift, d)
             -- (one carried by a moving model isn't ours to place)
-            if d >= HK.LIFT_FIX[1] and d <= HK.LIFT_FIX[2] and not it.e:GetMoveParent() and not aboard then
+            if d >= HK.LIFT_FIX[1] and d <= HK.LIFT_FIX[2] and not it.e:GetMoveParent() and not aboard
+                and (p:GetOrigin() - o):Length() > 200 then
                 it.e:SetAbsOrigin(it.fix)
             end
             it.fix = nil
@@ -1556,6 +1620,13 @@ function HK.liftHeard(from, ref, how, pos)
                     W.riders[from] = r
                 end
                 r.last = Time()
+                -- they took it without us and came back: nothing to catch up on
+                local wait = W.liftWaits[e]
+                if wait and wait.from == from then
+                    local d = (pos - e:GetOrigin()):Length()
+                    if d > HK.LIFT_SAME then wait.away = true
+                    elseif wait.away and d < 4 then W.liftWaits[e] = nil end
+                end
                 table.insert(r.snaps, { t = r.last, pos = pos, ang = { 0, 0, 0 } })
                 if #r.snaps > 20 then table.remove(r.snaps, 1) end
             else
@@ -1592,7 +1663,7 @@ function W.LiftSpot(pos)
             local pp = A.puppets and A.puppets[from]
             local last = pp and pp.snaps[#pp.snaps]
             if last and (last.pos - pos):Length() < 100 then
-                return pos + (r.it.e:GetOrigin() - theirs)
+                return pos + (r.it.e:GetOrigin() - theirs), true
             end
         end
     end
@@ -1649,7 +1720,14 @@ function HK.barnacleHeard(from, ref, held)
         send("kd", ref, f1(o.x), f1(o.y), f1(o.z))
         return
     end
+    if W.caught[from] then return end
     W.caught[from] = true
+    -- (none here: removed, or never appeared)
+    if not e then
+        dbg("barnacle %s that holds %d isn't in our world", ref, from)
+        A.Note(W.playerName(from) .. " is caught by a barnacle! They'll have to shoot it themselves.")
+        return
+    end
     A.Note(W.playerName(from) .. " is caught by a barnacle! Shoot it to free them.")
 end
 
@@ -1671,14 +1749,21 @@ local function onOutput(ref, output, from)
         dbg("not closing %s %s: only our own level shuts doors on us", class, ref)
         return
     end
-    if HK.leftBehind(from, e, ref, output) then return end
+    if HK.leftBehind(from, e, ref, output) or HK.cabDoorApart(e) then return end
     local id = ref .. " " .. output
     local now = Time()
     local _, control = W.liftControl(e)
     local hold = control == "hold"       -- (worked in quick short presses: every one counts)
     if not W.journal and not hold and now - (W.ioSeen[id] or -100) < IO_DUPLICATE then return end  -- already happened here
     W.ioSeen[id] = now
-    W.ioQuiet[id] = now + (hold and HK.HOLD_ECHO or IO_ECHO)
+    if hold then
+        local h = W.holdEcho[id]
+        if not h or now > h.till then h = { left = 0 } end
+        h.left, h.till = h.left + 1, now + HK.HOLD_ECHO
+        W.holdEcho[id] = h
+    else
+        W.ioQuiet[id] = now + IO_ECHO
+    end
     local p = Entities:GetLocalPlayer()
     if class == "prop_animinteractable" and output:sub(1, 12) == "OnCompletion" and not W.journal then settleAnim(e) end
     local input = IO_INPUTS[class] and IO_INPUTS[class][output]
@@ -2805,8 +2890,9 @@ end
 
 -- brought to the others: the lifts they took without us go now
 function HK.sendLifts(why)
-    for lift, wait in pairs(W.liftWaits) do
-        W.liftWaits[lift] = nil
+    local waits = W.liftWaits
+    W.liftWaits = {}
+    for _, wait in pairs(waits) do
         dbg("lift: sending ours (%s)", why)
         W.liftSend = true
         for output in pairs(wait.outs) do pcall(onOutput, wait.ref, output, wait.from) end

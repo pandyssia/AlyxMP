@@ -253,11 +253,14 @@ class (`HELD_FIND` 72, `POCKET_FIND` 140).
 from the map data) names each `func_tracktrain`, the trigger that attaches a player to it (`aboard`), the buttons
 inside the cab (`cab`) and the controls worked by holding (`hold`, or `lever` by position). `HK.leftBehind` holds a cab
 button back when we aren't aboard ours (`W.liftWaits`, with a note); pressing it ourselves clears that, and
-`HK.sendLifts` (from `W.FirePendingTriggers`, after a teleport to a player) replays it. Held controls skip
-`IO_DUPLICATE`. Riders send `lp` (moving: at the prop rate; standing: every `LIFT_BEAT` 1 s); main.lua `updatePuppet`
+`HK.sendLifts` (from `W.FirePendingTriggers`, after a teleport to a player) replays it; it's also dropped once our lift
+moves or they bring theirs back. `HK.aboard`: the level attached us to it, or we're in the trigger, or (a disabled
+trigger may give no size) within `CAB_HALF` 56 of its middle. While ours stayed behind or is moving, their cab door
+(`door`) isn't mirrored (`HK.cabDoorApart`), and saving is turned back on (`proxy`, hotel street: the door turns it off
+until the lift arrives). Held controls skip `IO_DUPLICATE`; each replay swallows one echo (`W.holdEcho`). Riders send `lp` (moving: at the prop rate; standing: every `LIFT_BEAT` 1 s); main.lua `updatePuppet`
 asks `W.Riding` for the shift between the two cabs, used within `LIFT_SAME` 48 or when we're aboard too. "Go to them"
 aims for our own cab when they're in theirs (`W.LiftSpot`). A crane that stopped 2-32 units from its operator's is
-put right (`LIFT_FIX`); the plant's lift is carried by an animated model, so it's only logged.
+put right (`LIFT_FIX`) unless we're within 200 of it; the plant's lift is carried by an animated model, so it's only logged.
 
 **fork: barnacles.** `player_grabbed_by_barnacle` doesn't name one: `HK.barnacleEvent` takes the living one nearest
 straight above us and sends `bg`. If it's already dead in the other world, that world answers with `kd`. `onKilled`
