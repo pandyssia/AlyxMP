@@ -8,8 +8,9 @@ the launcher's C# validation, or timing on a real network.
 ## Run
 - `devtools\luatest\run.ps1 [pytest args]`: creates `.venv` (lupa, pytest) if missing, runs everything.
 - `devtools\luatest\.venv\Scripts\python -I devtools\luatest\run_tests.py [pytest args]`. Exit code 0 = pass.
-  xfail = known bug still present (counts as pass). XPASS = a fix landed: remove the `known_bug(...)` marker.
-- One test: `... run_tests.py -k C1`. See why an xfail fails: `... run_tests.py --runxfail -k C1`.
+  171 pass, none marked xfail. (xfail = known bug still present, counts as a pass; XPASS = a fix landed: remove the
+  `known_bug(...)` marker; `--runxfail` shows why one fails.)
+- One test: `... run_tests.py -k C1`.
 - Python deps: `-I` isolates from the cwd; `run_tests.py` adds this folder to `sys.path` itself.
 
 ## Files
@@ -17,7 +18,7 @@ the launcher's C# validation, or timing on a real network.
 |---|---|
 | `fake_engine.lua` | The fake engine. Run once per game in its own Lua state; everything tests drive is in the global table `FAKE` (alias `F`) |
 | `harness.py` | `Game` (one Lua state + helpers), `Scenario` (entity layout), `Session` (host+guest+relay) |
-| `test_world.py` | Scenario tests (current behavior) and `known_bug` xfails |
+| `test_world.py` | The scenario tests |
 | `run_tests.py`, `run.ps1` | Entry points |
 
 ## Fake engine (fake_engine.lua)

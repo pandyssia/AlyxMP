@@ -10,9 +10,9 @@ This is a fork of [Alyx Multiplayer](https://github.com/Requiem-Software/AlyxMP)
 for two or more players who all wear a headset and play on the same LAN. The original also supports playing
 without a headset through HLA NoVR; this fork drops that option and fixes what goes wrong in VR.
 
-> **Status: in development.** Two two-headset LAN sessions so far. The LAN game list, LAN mode, the teleport
-> buttons, wrist pocket tracking and health stations are confirmed working; the newer fixes pass automated
-> tests that run the mod's scripts against a fake game but haven't been played yet. See
+> **Status: in development.** Two two-headset LAN sessions so far. The LAN game list, LAN mode, **Go to them**,
+> wrist pocket tracking and health stations are confirmed working; the newer fixes pass automated tests that run
+> the mod's scripts against a fake game, but haven't been played yet. See
 > [docs/PLAYTEST.md](docs/PLAYTEST.md) to help test, and [docs/VR_IMPROVEMENT_PLAN.md](docs/VR_IMPROVEMENT_PLAN.md)
 > for what's done and what's next.
 
@@ -25,8 +25,9 @@ without a headset through HLA NoVR; this fork drops that option and fixes what g
   in the other players' games until they're through the door themselves, instead of playing (and closing the
   door) wherever they are. Another player's game never closes a door in yours. Checked against the game's own
   map data: 36 such door-closing spots across the campaign, Russell's lab and the glove room among them.
-- **Cranks and levers finished by another player stay finished.** A crank-driven roller door no longer drops
-  shut and locks the other player out.
+- **A way one player opens is open for both.** Vents, windows, padlocked doors, keycard doors, push buttons, consoles
+  and crank-driven roller doors no longer stay shut, or drop shut, for the other player. The whole campaign's map data
+  was searched for such places.
 - **Lifts, reviver sockets and teleports only affect the player who's there.** In the original, one player riding
   a lift or putting a reviver heart in its socket could drag the other player onto the lift or weld them to the
   wall, wherever they were.
@@ -36,11 +37,9 @@ without a headset through HLA NoVR; this fork drops that option and fixes what g
   your partner picks up stays in your world for you to take too. Supply crates break for both of you.
 - **You see each other's grenades.** They fly and explode in your world too, without hurting you.
 - **Lifts wait for you.** If your partner takes a lift while you're outside it, yours stays where it is until you ride.
-- **Barnacle rescues.** You're told when a barnacle catches your partner, and killing it frees them.
+- **Barnacle rescues.** Killing the barnacle that caught your partner frees them.
 - **Quest items in VR.** When one player picks up a battery or keycard, everyone else gets their own copy in front
   of them. Health stations work for each player with their own bug canister.
-- **Push buttons** pressed by one player open things for everyone; story triggers the level creates later on sync
-  too.
 - **Getting back on track:** a player who falls out of the level is put back where they stood, and when the host
   reloads a save (after dying, say), the guests load it straight away.
 - **You can see each other's shots and gun upgrades:** tracers from a VR player's gun, and the sights, hoppers and
@@ -56,12 +55,13 @@ without a headset through HLA NoVR; this fork drops that option and fixes what g
   only yours: **Go to them**, **Bring here**, **Send my world to guest** and **Restart checkpoint** for the host;
   **Go to them** and **Reload host's world** for a guest. Anything that interrupts someone asks first.
 - **reset to defaults**, in the Settings box before you connect, puts the launcher's options back.
-- No chat: there's no typing in a headset.
+- **No text in your view** except the other players' names: no chat and no pop-up messages. Level exits are colored
+  floors: amber, and green while you stand in one.
 
 **Other**
 - Setup no longer installs HLA NoVR, and the launcher always starts the game in VR.
-- A **Debug log** checkbox records everything the mod syncs, and **Save logs** gathers the logs into one folder
-  to send (leaving out the console spam some headsets cause).
+- For bug reports: **Mark problem** marks the moment in both players' logs, a **Debug log** checkbox records everything
+  the mod syncs, and **Save logs** gathers the logs into one folder to send, without addresses or join codes.
 - The launcher's update check looks at this fork's releases, so an update to the original never replaces these
   fixes.
 
@@ -91,7 +91,8 @@ address).
 
 - You see each other as Alyx, with your names above your heads.
 - Doors, puzzles, items, enemies and story moments are shared, so you're in the same world.
-- To move on to the next level, everyone has to stand in the loading zone at the exit.
+- To move on to the next level, everyone has to stand in the loading zone at the exit: the amber floor, which turns
+  green while you're in it.
 - If you die, you come back next to the host.
 - Stuck or out of sync? Take the headset's desktop view (SteamVR) to the launcher: **Go to them** or
   (as a guest) **Reload host's world**.
@@ -138,10 +139,10 @@ installer lands in `dist/AlyxMP-Setup.exe`.
 - [CLAUDE.md](CLAUDE.md): start here (setup, working rules, how to test).
 - [docs/agent/ARCHITECTURE.md](docs/agent/ARCHITECTURE.md): how the mod, launcher and protocol fit together.
 - [docs/agent/VR_FACTS.md](docs/agent/VR_FACTS.md): what's different in VR, the game's VR events, what the play
-  sessions showed.
+  sessions showed, how to read the game's files.
 - [docs/agent/GAME_REFERENCE.md](docs/agent/GAME_REFERENCE.md): the game's scripting API, events and console
   commands, with sources.
-- [docs/VR_IMPROVEMENT_PLAN.md](docs/VR_IMPROVEMENT_PLAN.md): where each reported problem stands, findings, plan.
+- [docs/VR_IMPROVEMENT_PLAN.md](docs/VR_IMPROVEMENT_PLAN.md): where each reported problem stands, and what's next.
 - [docs/agent/SCRIPTED_MOMENTS.md](docs/agent/SCRIPTED_MOMENTS.md): every scripted spot in the campaign that can
   shut out a second player, from the map data.
 - [docs/agent/BLOCKERS.md](docs/agent/BLOCKERS.md): everything that can block a player, and who opens it.

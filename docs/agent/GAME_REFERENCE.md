@@ -8,8 +8,8 @@ frostsource.github.io/alyxlib, `[game:hlvr]` / `[game:core]` files read from the
 `[existing]` already in docs/agent/VR_FACTS.md. Anything not confirmed in a real HL:Alyx session is marked **unverified**.
 Nothing here was tested in the game. Signatures are the wiki's; the wiki is a 2024 snapshot and may be stale.
 
-Keep this file next to VR_FACTS.md: VR_FACTS has the confirmed bugs and what breaks in VR; this file is the API and
-engine reference. Do not duplicate VR_FACTS content here.
+VR_FACTS.md has what's different in VR and what the sessions confirmed; this file is the API and engine reference. Don't
+repeat one in the other.
 
 ## 0. How to regenerate the game-file parts
 Paths: `<HLA>` = `D:\SteamLibrary\steamapps\common\Half-Life Alyx`. Use `python -I` and keep outputs out of the repo.
@@ -24,7 +24,7 @@ Paths: `<HLA>` = `D:\SteamLibrary\steamapps\common\Half-Life Alyx`. Use `python 
 - In-game (for a complete typed list): Valve's own `scripts/vscripts/init.lua` defines `DumpScriptBindings()`, which
   prints every registered function (`FDesc`), enum (`EDesc`) and class (`CDesc`) with signatures. Calling it from a
   script in a running session should produce the authoritative list. **Unverified** here; the game was not started.
-- Entity keyvalues and I/O for a map: `devtools/ents.py` (see docs/agent/VR_FACTS.md "Map entities").
+- Entity keyvalues and I/O for a map: `devtools/ents.py` (see docs/agent/VR_FACTS.md "Reading the game's files").
 
 ## 1. Sources and what was reachable
 | Source | URL | Status |
@@ -980,7 +980,7 @@ vote_started(issue:string, param1:string, votedata:string, team:byte, initiator:
 ## 6. Entity classes and I/O
 - `[dll:server]` string table contains about 1,760 class-like names. The list below is filtered to prefixes, not verified against an FGD: many are keyvalue or output names (for example `item_name`, `item_flags`).
 - Authoritative per-map wiring: `devtools/ents.py` (classes, names, origins, keyvalues and outputs from the map's compiled entity lumps). Use it before guessing an output name.
-- Entities the mod already handles (VR_FACTS, docs/agent/SCRIPTED_MOMENTS.md): `trigger_once`, `func_door`, `func_movelinear`, `func_physical_button`, `prop_animinteractable`, `prop_door_rotating_physics`, `item_healthcharger`, `item_health_station_charger`, `item_healthcharger_internals`, `item_hlvr_health_station_vial`, `hlvr_hand_item_holder`, `hlvr_prop_renderable_glove`, `prop_grabbity_gloves`.
+- Entities the mod already handles: `IO_HOOKS`, `PROP_CLASSES`, `DOOR_CLASSES` and the item tables in world.lua (docs/agent/ARCHITECTURE.md, "World sync").
 - `[wiki]`/`[alyxlib-src]`: `CBaseTrigger:IsTouching(entity)` tells whether an entity is inside a trigger's volume (`Enable`/`Disable` also exist). This could replace the position-math test for a remote `trigger_once` (VR_FACTS bug 3).
 - `[alyxlib-src]`: the wrist pocket holder is `hlvr_hand_item_holder`, a child of the hand (or of the HMD avatar in one-handed mode); wrist props attach to the glove `hlvr_prop_renderable_glove` at `item_holder_l` / `item_holder_r`.
 - Class names (filtered from dll:server strings):
@@ -1012,8 +1012,8 @@ hlvr_active_area_entity_think_secs_min hlvr_active_area_use_legacy_radius_query 
 
 ## 9. VConsole and external console
 - `[wiki]` (Scripting API): `SendToConsole(string)` sends a client console command; `SendToServerConsole(string)` sends a server command.
-- VConsole page was not reached (see section 1). The only other evidence is a third-party library, CS2RemoteConsole, which implements the VConsole2 protocol for CS2 and says CS2 must run in `-tools` mode. **Unverified** for HLA. Do not assume HLA exposes the same TCP socket without checking the game's own console logs.
-- The mod's VConsole path is the launcher's own connection (see docs/agent/ARCHITECTURE.md); this file does not change it.
+- The mod uses the game's VConsole2 socket (`-vconsole -vconport`, 127.0.0.1:29000): the launcher reads the console and sends commands through it, confirmed in play. See docs/agent/ARCHITECTURE.md, "Data path". Valve's VConsole page was not reached (section 1).
+- A third-party library, CS2RemoteConsole, implements the same protocol for CS2.
 
 ## 10. VR specifics (`[wiki]`, `[alyxlib-docs]`, `[existing]`)
 - Player head/hands: `GetHMDAvatar()`, `GetHMDAnchor()` (moves with teleports), `GetVRHand(0|1)` (0 left, 1 right; `[existing]`), `GetHandID()`, `GetLiteralHandType()`, `GetPlayer()`, `GetHandAttachment()` (the gun or tool in the hand), `SetHandAttachment`, `AddHandAttachment`, `RemoveHandAttachmentByHandle`, `AddHandModelOverride(name)`, `FindHandModelOverride`, `RemoveHandModelOverride`, `RemoveAllHandModelOverrides`, `FireHapticPulse(0..2)`, `FireHapticPulsePrecise(microseconds)`, `GetVelocity()` (filtered controller velocity).
@@ -1040,11 +1040,11 @@ hlvr_active_area_entity_think_secs_min hlvr_active_area_use_legacy_radius_query 
 11. Lua 5.1 API; avoid 5.2+ features (`[core-vscript]`, inferred).
 
 ## 12. Unverified or open items
-- Exact event firing in HLA gameplay for every event in section 5. No session has confirmed any of them yet; the mod's events are only exercised in the fake-engine tests.
+- Exact event firing in HLA gameplay for most events in section 5. The sessions confirmed the item and wrist pocket events (docs/agent/VR_FACTS.md); Valve's fields aren't proof that an event fires.
 - Whether `door_open`/`door_close`/`door_unlocked` (core events, with `checkpoint` and `closed`) fire for HLA doors. They are in core.gameevents but unconfirmed.
 - Whether `player_teleport_start` fires with `positionX/Y/Z` in HLA (listed in game.gameevents) and whether it could replace the mod's teleport detection. **Unverified.**
 - Whether `DumpScriptBindings()` (core vscripts) runs in HLA and prints the full typed API.
-- VConsole protocol and `-vconsole` (not found in the DLLs).
+- `-vconsole` and `-vconport` aren't in the DLL strings, but work (section 9).
 - The `hlvr_getall` / `hlvr_setall` behavior and whether they need `sv_cheats`.
 - Default values of `hlvr_*` convars (not in the DLL string table; a runtime `Convars:GetStr` or `cl_...` dump is needed).
 
