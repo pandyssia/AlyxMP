@@ -136,7 +136,7 @@ The rest, by map, is fine as it is, for the reason given.
 
 | Name | Why it's fine |
 |---|---|
-| `hcr_door_exit_clip` | The battery in its socket, which follows |
+| `hcr_door_exit_clip` | The battery in its socket: `HK.SOCKET_RELAY` |
 
 ## a3_hotel_street
 
@@ -150,7 +150,7 @@ The rest, by map, is fine as it is, for the reason given.
 
 | Name | Why it's fine |
 |---|---|
-| `2_203_elev_*` | `HK.LIFTS`, powered by the battery, which follows |
+| `2_203_elev_*` | `HK.LIFTS`, powered by the battery (`HK.SOCKET_RELAY`) |
 
 ## a3_station_street
 
@@ -188,7 +188,7 @@ The rest, by map, is fine as it is, for the reason given.
 
 | Name | Why it's fine |
 |---|---|
-| `powered_door_lock_bar`, `door_reset` | The battery, which follows; the switch is shared |
+| `powered_door_lock_bar`, `door_reset` | The battery (`HK.SOCKET_RELAY`); the switch is shared |
 | `589_vertical_door` | Power routed by the toner puzzle, the same in both games |
 
 ## a5_ending

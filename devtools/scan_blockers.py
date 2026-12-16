@@ -90,6 +90,14 @@ def lua_table(name):
     return dict(zip(parts[1::2], parts[2::2]))
 
 
+def socket_units():
+    """the text of world.lua's list of power units (map = { unit... })"""
+    with open(WORLD, encoding="utf-8") as f:
+        text = f.read()
+    text = text[text.index("HK.SOCKET_RELAY = "):]
+    return text[:text.index(" do\n")]
+
+
 def reviewed():
     """map -> name patterns gone through (BLOCKERS.md: the first column of the tables under each map's heading)"""
     out, current = {}, None
@@ -115,6 +123,9 @@ class Map:
         self.loose = set()
         for n1, n2, outs in re.findall(r'(?:\["([^"]+)"\]|(\w+)) = \{((?: "\w+",?)+ )\}', lua_table("HK.LOOSE").get(level, "")):
             self.loose |= {(n1 or n2, o.lower()) for o in re.findall(r'"(\w+)"', outs)}
+        # (the power units: named by unit, HK.SOCKET_RELAY makes the relay's name)
+        for units in re.findall(r"\b%s = \{([^{}]*)\}" % re.escape(level), socket_units()):
+            self.loose |= {(u + "_powerunit_relay_battery_inserted", "ontrigger") for u in re.findall(r'"(\w+)"', units)}
         self.kept = set(re.findall(r'\{ "(\w+)", "\w+" \}', lua_table("HK.KEEP_OPEN").get(level, "")))
         seen = set()
         for _, kv, conns in ents.entities(path):

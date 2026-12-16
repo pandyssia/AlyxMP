@@ -36,6 +36,10 @@ without a headset through HLA NoVR; this fork drops that option and fixes what g
 - **Lifts, reviver sockets and teleports only affect the player who's there.** In the original, one player riding
   a lift or putting a reviver heart in its socket could drag the other player onto the lift or weld them to the
   wall, wherever they were.
+- **Boxes stay where you put them.** Your partner's game no longer shoves the things beside you, or moves what you just
+  put down to where its own copy ended up.
+- **You keep your hands at level exits.** Some exits reach past the area the game carries over to the next level; only
+  the part that works counts now, and that's the part that lights up.
 - **Ambushes happen in both games together**, and **Go to them** lets the story carry on: the scripted moments you
   skipped by teleporting play out.
 - **Everyone collects their own supplies.** Ammo, resin, health pens and grenades are separate for each player: what
@@ -44,7 +48,7 @@ without a headset through HLA NoVR; this fork drops that option and fixes what g
 - **Lifts wait for you.** If your partner takes a lift while you're outside it, yours stays where it is until you ride.
 - **Barnacle rescues.** Killing the barnacle that caught your partner frees them.
 - **Quest items in VR.** When one player picks up a battery or keycard, everyone else gets their own copy in front
-  of them. Health stations work for each player with their own bug canister.
+  of them. A battery put in a power unit powers it for everyone. Health stations work for each player with their own bug canister.
 - **Getting back on track:** a player who falls out of the level is put back where they stood, and when the host
   reloads a save (after dying, say), the guests load it straight away.
 - **You can see each other's shots and gun upgrades:** tracers from a VR player's gun, and the sights, hoppers and

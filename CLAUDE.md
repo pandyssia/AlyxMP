@@ -73,7 +73,8 @@ Look up when needed:
   `devtools/ents.py` for a map's entities and outputs) rather than guessing. Wiring that looks fine isn't enough: check
   what the mod does with each object in the chain.
 - `alyxmp/trigger_rules.lua` (the ambush triggers that fire for everyone at once) is generated: after a game update rerun
-  `devtools/gen_trigger_rules.py` instead of editing it. After a game update, or a change to what the mod shares, run
+  `devtools/gen_trigger_rules.py` instead of editing it; the same for `alyxmp/exit_volumes.lua` and
+  `devtools/gen_exit_volumes.py`. After a game update, or a change to what the mod shares, run
   `devtools/scan_blockers.py` too: a clean run prints only counts.
 
 ## Launch options and settings
@@ -95,7 +96,7 @@ on load, `-ampdebug`/`-condebug` found there are moved into the Debug log checkb
 `devtools/luatest/` runs the real, unmodified mod Lua (Lua 5.1 via lupa) in two connected games (host id 1, guest
 id 2, both VR) against a fake HL:Alyx engine, with a launcher-style relay. Run it after any Lua change:
 `devtools\luatest\run.ps1` (creates the venv on first use) or
-`devtools\luatest\.venv\Scripts\python -I devtools\luatest\run_tests.py`. 212 tests pass; no known-bug (`xfail`)
+`devtools\luatest\.venv\Scripts\python -I devtools\luatest\run_tests.py`. 251 tests pass; no known-bug (`xfail`)
 markers are left. For a new fix, write a test that fails on the old code and passes on the new.
 - world.lua's main chunk is at Lua 5.1's 200-locals limit: put new helpers in a table (`HK`, `W`), not new
   top-level locals. main.lua code above a local's definition reaches it through `A` (for example

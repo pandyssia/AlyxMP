@@ -45,7 +45,8 @@ local PROP_CLASSES = {
     prop_physics = true, prop_physics_override = true, prop_physics_multiplayer = true,
     prop_physics_interactive = true, prop_door_rotating_physics = true, prop_dry_erase_marker = true,
 }
-local SKIP_NPCS = { npc_bullseye = true, npc_enemyfinder = true, npc_furniture = true, npc_maker = true, npc_template_maker = true }
+local SKIP_NPCS = { npc_bullseye = true, npc_enemyfinder = true, npc_furniture = true, npc_maker = true, npc_template_maker = true,
+    npc_proxy = true }          -- (not enemies: npc_proxy is something of the game's own that comes and goes around the player)
 local STATIC_NPCS = { npc_barnacle = true, npc_turret_floor = true }
 -- enemies that go after the other players' avatars too (each avatar carries an invisible target)
 local HOSTILE_NPCS = { "npc_combine_s", "npc_zombie", "npc_antlion", "npc_headcrab", "npc_headcrab_black",
@@ -328,6 +329,8 @@ W.audit = { parts = {}, misses = {}, behind = 0 }
 W.nextAudit = 0
 W.auditSeq = 0
 W.auditPropCursor = 0
+W.restAt = setmetatable({}, { __mode = "k" })   -- where another player last put an object down (pr)
+W.gone = setmetatable({}, { __mode = "k" })     -- objects that fell out of the level
 W.moved = {}                  -- host: refs of objects that were moved and came to rest (for the audit)
 W.passes = 0                  -- background passes over every entity done since the level loaded
 W.fresh = setmetatable({}, { __mode = "k" })   -- enemies seen once, stamped the next time (see stampNewNpcs)
@@ -342,6 +345,17 @@ local function hash(s)
     local h = 5381
     for i = 1, #s do h = (h * 33 + s:byte(i)) % 16777213 end
     return h + 1
+end
+
+-- Something that appears during play and is already flying when we first see it (the pieces of a smashed wall, what
+-- an explosion throws about) is seen at another spot in every game.
+W.AIR_SPEED = 20
+function W.markAir(e)
+    if (W.passes or 0) < 1 then return end            -- (what the level came with)
+    local class = e:GetClassname()
+    if not PROP_CLASSES[class] and class:sub(1, 5) ~= "item_" then return end
+    local ok, v = pcall(GetPhysVelocity, e)
+    if ok and v and v:Length() > W.AIR_SPEED then e:Attribute_SetIntValue("amp_air", 1) end
 end
 
 local function infoOf(e)
@@ -366,6 +380,7 @@ local function infoOf(e)
         e:Attribute_SetFloatValue("amp_x", o.x)
         e:Attribute_SetFloatValue("amp_y", o.y)
         e:Attribute_SetFloatValue("amp_z", o.z)
+        W.markAir(e)
     end
     local pos = Vector(e:Attribute_GetFloatValue("amp_x", 0), e:Attribute_GetFloatValue("amp_y", 0), e:Attribute_GetFloatValue("amp_z", 0))
     local at = string.format("@%d,%d,%d", math.floor(pos.x + 0.5), math.floor(pos.y + 0.5), math.floor(pos.z + 0.5))
@@ -382,7 +397,7 @@ local function infoOf(e)
     else
         ref = string.format("%x", h) .. at
     end
-    i = { h = h, n = n, pos = pos, ref = ref }
+    i = { h = h, n = n, pos = pos, ref = ref, air = e:Attribute_GetIntValue("amp_air", 0) == 1 }
     W.info[e] = i
     W.infoIdx[idx] = i
     local list = W.byHash[h]
@@ -556,7 +571,82 @@ local function releaseRemote(st, ours)
 end
 
 local function pose(e)
-    return { o = e:GetOrigin(), f = e:GetForwardVector(), u = e:GetUpVector() }
+    return { o = e:GetOrigin(), f = e:GetForwardVector(), u = e:GetUpVector(), a = e:GetAngles() }
+end
+
+-- Several alike that were first seen in the air close together: which is which differs between the games, so each
+-- game would drag the others' pieces to where a different one is (session of 2026-12-15: rubble flying about at up to
+-- 6000 units/s). Those are each game's own.
+function W.mixedUp(e)
+    local i = infoOf(e)
+    if not i.air or i.mixed then return i.mixed or false end
+    local kind = i.ref:match("^[^@]*")
+    for _, c in ipairs(W.byHash[i.h] or {}) do
+        local ci = c ~= e and W.info[c]
+        if ci and ci.air and ci.ref:match("^[^@]*") == kind and (ci.pos - i.pos):Length() < REF_TOLERANCE * 2 then
+            i.mixed, ci.mixed = true, true
+            return true
+        end
+    end
+    return false
+end
+
+-- how far the nearest other player is from a spot (nil: nobody here)
+function W.nearestOther(o)
+    local best
+    for _, pp in pairs(A.puppets or {}) do
+        if type(pp.rig) == "table" and IsValidEntity(pp.rig) then
+            local d = (pp.rig:GetOrigin() - o):Length()
+            if not best or d < best then best = d end
+        end
+    end
+    return best
+end
+
+-- Fell out of the level: it falls for minutes, and streaming that was half of all the host sent
+W.FELL, W.FELL_ALONE = 2000, 1500
+function W.fellOut(e, o, p)
+    if o.z > infoOf(e).pos.z - W.FELL or (o - p:GetOrigin()):Length() < W.FELL_ALONE then return false end
+    local other = W.nearestOther(o)
+    return not other or other >= W.FELL_ALONE
+end
+
+-- Something beside another player and out of our reach is theirs to move: if it moves only here, it's something of
+-- ours that shoved it (their avatar, our copy of what they carry), and streaming that flung about what they had just
+-- put down. (Doors aside: those are opened by pushing too, and stay how they were left.)
+W.REACH = 80
+function W.theirs(e, o, p)
+    if held(e) or e:GetClassname() == "prop_door_rotating_physics" then return false end
+    local mine = (o - p:GetOrigin()):Length()
+    if mine < W.REACH then return false end
+    local other = W.nearestOther(o)
+    return other ~= nil and other < CLAIM_RANGE and other < mine
+end
+
+-- ...so once it lies still here it goes back to where it was, unless their game says it moved there too
+-- (a few times: something may keep pushing it)
+W.STRAY_REST, W.STRAY_TRIES = 1.0, 3
+W.strayTries = setmetatable({}, { __mode = "k" })
+function W.stray(e, st, cur, anchor, now)
+    st.quietUntil = now                     -- (keeps the record while it's away)
+    local last = st.stray
+    if not last or (cur.o - last.o):Length() > STILL_DIST then
+        st.stray = { o = cur.o, t = now }
+        return
+    end
+    if now - last.t < W.STRAY_REST then return end
+    st.stray = nil
+    local tries = (W.strayTries[e] or 0) + 1
+    W.strayTries[e] = tries
+    if tries > W.STRAY_TRIES or not anchor.a then
+        W.seen[e] = cur
+        return
+    end
+    dbg("stray: %s moved only here, beside another player: put back", infoOf(e).ref)
+    e:SetAbsOrigin(anchor.o)
+    e:SetAngles(anchor.a.x, anchor.a.y, anchor.a.z)
+    W.settle(e)
+    st.quietUntil = now + SETTLE_TIME
 end
 
 -- distance between two poses, and rotation as the larger chord between their axes (Euler angles flip
@@ -576,7 +666,7 @@ end
 -- (nailed boards, locked gates) report velocity and wobble a few degrees while staying put.
 -- Parented things (items a zombie carries, a clip in a gun) just follow their parent.
 local function checkProp(e, now, p)
-    if not IsValidEntity(e) or not propClass(e) or pocketed(e) then return end
+    if not IsValidEntity(e) or W.gone[e] or not propClass(e) or pocketed(e) then return end
     local st = W.props[e]
     local anchor = W.seen[e]
     if anchor and not st then
@@ -591,19 +681,30 @@ local function checkProp(e, now, p)
         return
     end
     local d, r = poseDiff(cur, anchor)
+    if d > START_DIST and W.fellOut(e, cur.o, p) then
+        W.gone[e] = true
+        if st then st.owner = nil end
+        dbg("gone: %s fell out of the level", infoOf(e).ref)
+        return
+    end
     if st and st.owner == myId() then
         if d > STILL_DIST or r > STILL_TURN then
             W.seen[e] = cur
             st.lastMove = now
         end
     elseif (d > START_DIST or r > (e:GetClassname() == "prop_door_rotating_physics" and DOOR_TURN or START_TURN))
-        and (isHost() or held(e) or (cur.o - p:GetOrigin()):Length() < CLAIM_RANGE) then
+        and not W.mixedUp(e) and (isHost() or held(e) or (cur.o - p:GetOrigin()):Length() < CLAIM_RANGE) then
+        if W.theirs(e, cur.o, p) then return W.stray(e, st or propState(e), cur, anchor, now) end
         -- it left its resting spot in our world: we simulate it, the others follow
         st = st or propState(e)
         st.owner = myId()
         st.lastSend = -100
         st.lastMove = now
+        st.stray = nil
+        W.strayTries[e], W.restAt[e] = nil, nil
         W.seen[e] = cur
+    elseif st then
+        st.stray = nil
     end
 end
 
@@ -768,10 +869,12 @@ local function onPropMsg(from, ref, rest, x, y, z, ax, ay, az)
     local e = resolve(ref)
     if not e then return end
     if W.panelPose(e, from, rest, x, y, z, ax, ay, az) then return end
-    if not propClass(e) or held(e) then return end  -- never take something out of our hands
+    if not propClass(e) or held(e) or W.mixedUp(e) then return end  -- never take something out of our hands
     local st = propState(e)
     if st.owner == myId() and from > myId() then return end  -- we simulate it and win ties
     st.owner = from
+    W.gone[e], W.strayTries[e], st.stray = nil, nil, nil
+    W.restAt[e] = rest and { x, y, z, ax, ay, az } or nil
     local pos = Vector(x, y, z)
     if rest then
         releaseRemote(st)
@@ -979,6 +1082,11 @@ function AMP_WorldTriggerFired(self, args)
     local now = Time()
     if now < (W.ioQuiet[id] or 0) then return end
     W.ioQuiet[id] = now + 0.25
+    -- (a trigger_multiple keeps firing while we stand in it: its ambush starts once, for everyone)
+    if self:GetClassname() ~= "trigger_once" then
+        if self:Attribute_GetIntValue("amp_ts", 0) == 1 then return end
+        self:Attribute_SetIntValue("amp_ts", 1)
+    end
     W.ownTgAt = now               -- (see onAudit: our ambush may be ahead of the host's)
     -- p: the player walked in; o: something they carried or threw set it off (a reviver heart in its
     -- socket). An object's trigger is replayed with no activator: its "!activator" is that object, and
@@ -1086,6 +1194,24 @@ function HK.stations()
     end
 end
 
+-- A VR hand grabbing / letting go of a wheel or lever (games saved by 0.4 lack these, hence the own flag). Asked
+-- for often, not once a load or once a round: the roller doors' wheels come from templates, after the load's hooks
+-- or the moment a wheel is put on, and are in someone's hand a second later (session of 2026-12-15: a2_hideout's and
+-- a2_drainage's sent nothing, and the other player's door stayed shut).
+HK.GRAB_ROUND = 0.5
+function HK.grabs(now)
+    if now < (W.nextGrabs or 0) then return end
+    W.nextGrabs = now + HK.GRAB_ROUND
+    for _, e in ipairs(Entities:FindAllByClassname("prop_animinteractable")) do
+        if not W.hooked[e] then HK.entity(e, "prop_animinteractable") end
+        if e:Attribute_GetIntValue("amp_ai", 0) == 0 then
+            e:Attribute_SetIntValue("amp_ai", 1)
+            e:RedirectOutput("OnInteractStart", "AMP_AnimGrab", e)
+            e:RedirectOutput("OnInteractStop", "AMP_AnimRelease", e)
+        end
+    end
+end
+
 -- hook one class at a time, round after round, instead of all of them at once every few seconds
 local function hookSome()
     if not W.hookClasses then
@@ -1112,6 +1238,17 @@ local function hookTriggers()
             t:RedirectOutput("OnTrigger", "AMP_WorldTriggerFired", t)
         end
     end
+    -- (and the trigger_multiple / trigger_look that start an ambush)
+    local rules = AMP_TRIGGER_RULES and AMP_TRIGGER_RULES[GetMapName()]
+    if not rules or #(rules.multi or {}) == 0 then return end
+    for _, class in ipairs({ "trigger_multiple", "trigger_look" }) do
+        for _, t in ipairs(Entities:FindAllByClassname(class)) do
+            if t:Attribute_GetIntValue("amp_tm", 0) == 0 and HK.ambushMulti(t) then
+                t:Attribute_SetIntValue("amp_tm", 1)
+                t:RedirectOutput("OnTrigger", "AMP_WorldTriggerFired", t)
+            end
+        end
+    end
 end
 
 -- hook everything once per load, then pick up entities spawned later
@@ -1122,14 +1259,8 @@ local function hookAll()
     for class in pairs(IO_HOOKS) do
         for _, e in ipairs(Entities:FindAllByClassname(class)) do HK.entity(e, class) end
     end
-    -- a VR hand grabbing / letting go of a wheel or lever (games saved by 0.4 lack these, hence the own flag)
-    for _, e in ipairs(Entities:FindAllByClassname("prop_animinteractable")) do
-        if e:Attribute_GetIntValue("amp_ai", 0) == 0 then
-            e:Attribute_SetIntValue("amp_ai", 1)
-            e:RedirectOutput("OnInteractStart", "AMP_AnimGrab", e)
-            e:RedirectOutput("OnInteractStop", "AMP_AnimRelease", e)
-        end
-    end
+    W.nextGrabs = nil
+    HK.grabs(Time())
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -1297,7 +1428,9 @@ HK.LOOSE = {
         -- (taking the flashlight lets black headcrabs loose and arms the ambushes after it. The other player's own
         -- flashlight stays: that comes from OnPickup)
         item_hlvr_prop_flashlight = { flashlight = { "OnAttachedToHand" } } },
-    a2_drainage = { prop_physics = { ["3338_2522_padlock"] = { "OnTakeDamage" } } },
+    -- (the relay: the first manhack. One of the two triggers behind it also dims the flashlight of whoever walks in)
+    a2_drainage = { prop_physics = { ["3338_2522_padlock"] = { "OnTakeDamage" } },
+        logic_relay = { ["@relay_manhack_intro"] = { "OnTrigger" } } },
     -- (the console's handle: takes down the forcefield that putting the tank in put up, and opens the door)
     a2_train_yard = { prop_physics_override = { combine_console_handle = { "OnPhysGunPickup" } } },
     a3_station_street = { trigger_multiple = { control_door_1_lock_trigger = { "OnTrigger" },      -- (keycards)
@@ -1312,6 +1445,42 @@ HK.LOOSE = {
         func_physbox = { ["2679_6664_phys_grate_01"] = { "OnDamaged" }, ["2679_6665_phys_grate_01"] = { "OnDamaged" } } },
 }
 
+-- Every power unit in the campaign: a battery in its socket (a trigger_lerp_object) sets off this relay, which opens
+-- the door or powers the lift. The battery is each player's own copy, so only the game of whoever put it in went on
+-- (session of 2026-12-15, a2_headcrabs_tunnel). The relay kills !activator, the battery: replayed with no activator.
+HK.SOCKET_RELAY = "_powerunit_relay_battery_inserted"
+for map, units in pairs({ a2_headcrabs_tunnel = { "9658_118" }, a3_hotel_lobby_basement = { "12_3451", "417_149" },
+    a3_hotel_underground_pit = { "2_518" }, a3_hotel_interior_rooftop = { "2_5851", "2_5859", "2_5861" },
+    a3_c17_processing_plant = { "254_2183_1621" }, a3_distillery = { "11578_2131", "11578_2132", "11578_2133" },
+    a4_c17_tanker_yard = { "19_6993" }, a4_c17_zoo = { "295_469" } }) do
+    local m = HK.LOOSE[map] or {}
+    HK.LOOSE[map] = m
+    m.logic_relay = m.logic_relay or {}
+    for _, u in ipairs(units) do m.logic_relay[u .. HK.SOCKET_RELAY] = { "OnTrigger" } end
+end
+
+-- the power unit's name, if this is its relay
+function HK.socketUnit(e)
+    local name = HK.bare(e)
+    if name:sub(-#HK.SOCKET_RELAY) == HK.SOCKET_RELAY then return name:sub(1, -#HK.SOCKET_RELAY - 1) end
+end
+
+-- Another player filled this one: ours takes no battery any more. The battery they used comes right after (pg); any
+-- other quest item that goes over there stays here (the level also destroys batteries that are carried off).
+HK.SOCKET_USED = 1
+function HK.socketFilled(unit, from)
+    W.socketBy, W.socketAt = from, Time()
+    for _, name in ipairs({ unit .. "_powerunit_trigger_battery", "[PR#]" .. unit .. "_powerunit_trigger_battery" }) do
+        for _, t in ipairs(Entities:FindAllByName(name)) do
+            DoEntFireByInstanceHandle(t, "Disable", "", 0, nil, nil)
+        end
+    end
+end
+
+function HK.batteryUsed(e, from)
+    return W.socketBy == from and Time() - W.socketAt < HK.SOCKET_USED and e:GetClassname() == "item_hlvr_prop_battery"
+end
+
 -- only counts for us once this is here: before that (our van hasn't crashed yet) we'll do it ourselves
 HK.LOOSE_NEEDS = { relay_put_on_headphones = "russell_headset" }
 
@@ -1320,19 +1489,28 @@ function HK.looseReady(e)
     return not need or #Entities:FindAllByName(need) > 0 or #Entities:FindAllByName("[PR#]" .. need) > 0
 end
 
+-- (all up front, like the io hooks: a world loaded from a save has the connections, and its things aren't hooked again)
+for _, classes in pairs(HK.LOOSE) do
+    for _, names in pairs(classes) do
+        for _, outs in pairs(names) do
+            for _, o in ipairs(outs) do
+                _G["AMP_Loose_" .. o] = function(self, args)
+                    if AMP and AMP.World and AMP.World.looseFired then
+                        AMP.World.looseFired(self, o, args and args.activator)
+                    end
+                end
+            end
+        end
+    end
+end
+
 function HK.looseHook()
     for class, names in pairs(HK.LOOSE[GetMapName()] or {}) do
         for _, e in ipairs(Entities:FindAllByClassname(class)) do
             local outs = names[HK.bare(e)]
             if outs and e:Attribute_GetIntValue("amp_lo", 0) == 0 then
                 e:Attribute_SetIntValue("amp_lo", 1)
-                for _, o in ipairs(outs) do
-                    local fname = "AMP_Loose_" .. o
-                    _G[fname] = _G[fname] or function(self)
-                        if AMP and AMP.World and AMP.World.looseFired then AMP.World.looseFired(self, o) end
-                    end
-                    e:RedirectOutput(o, fname, e)
-                end
+                for _, o in ipairs(outs) do e:RedirectOutput(o, "AMP_Loose_" .. o, e) end
             end
         end
     end
@@ -1354,20 +1532,28 @@ function HK.looseOnce(e, output)
     return true
 end
 
-function W.looseFired(e, output)
+function W.looseFired(e, output, act)
     if not active() or not e or not IsValidEntity(e) or not HK.looseOnce(e, output) then return end
     send("io", refOf(e), output)
+    -- (the battery is used up: so is the others' copy of it, or they'd have one to spare for another socket)
+    if HK.socketUnit(e) and act and IsValidEntity(act) and act:GetClassname() == "item_hlvr_prop_battery" then
+        local ref = refOf(act)
+        W.suppressItem[ref] = true          -- (not again once it's gone)
+        send("pg", ref)
+    end
 end
 
 -- another player's did: so does ours. True if it was about one of these.
-function HK.looseHeard(e, ref, output)
+function HK.looseHeard(e, ref, output, from)
     if not HK.isLoose(e, output) then return false end
     if not HK.looseReady(e) then
         W.skip("in io", ref, output, "too early here")
         return true
     end
     if HK.looseOnce(e, output) then
-        local p = Entities:GetLocalPlayer()
+        local unit = HK.socketUnit(e)
+        if unit then HK.socketFilled(unit, from) end
+        local p = not unit and Entities:GetLocalPlayer() or nil
         e:FireOutput(output, p, e, nil, 0)
         HK.keepOpen(e, output)
     else
@@ -1653,10 +1839,18 @@ end
 -- itself), and most cranks spring back when let go: ours would roll back to the start, the door it drives
 -- would drop shut, and the crank would then be locked with the door closed, leaving no way through
 -- (a2_pistol, a2_hideout, a2_drainage; devtools/scan_scripted.py lists them all).
-local function settleAnim(e)
+local function settleAnim(e, output)
     local st = W.anims[e]
     local v = st and st.lastRemoteV
-    if not v then return end
+    if not v then
+        -- (they finished it, and how far it got never came: what it winds up is all the way up there)
+        local def = HK.winder(e)
+        if not def or def.springs or output:sub(1, 13) ~= "OnCompletionA" then return end
+        dbg("%s finished by another player, unseen: ours wound up all the way", e:GetName())
+        HK.windTo(e, def, 1)
+        DoEntFireByInstanceHandle(e, "SetReturnToCompletionAmount", string.format("%.4f", def.turns), 0, nil, nil)
+        return
+    end
     st.applied = nil
     local def = st.lastRemotePos and HK.winder(e)
     if def then
@@ -1697,7 +1891,8 @@ local function nearTrigger(t, p)
     local at = p:GetOrigin()
     local ok, mins, maxs = pcall(function() return t:GetBoundingMins(), t:GetBoundingMaxs() end)
     if ok and mins and maxs and (maxs - mins):Length() > 1 then
-        local lo, hi = o + mins, o + maxs
+        at = A.ToLocal(o, t:GetAngles().y, at)       -- (its bounds don't follow its rotation)
+        local lo, hi = mins, maxs
         -- (the player's origin is at their feet: a trigger floating at chest height still counts)
         return at.x > lo.x - TG_PAD and at.x < hi.x + TG_PAD and at.y > lo.y - TG_PAD and at.y < hi.y + TG_PAD
             and at.z > lo.z - TG_PAD - 64 and at.z < hi.z + TG_PAD
@@ -1739,8 +1934,33 @@ function HK.ambushNow(t)
     return false
 end
 
+-- An ambush behind a trigger_multiple or trigger_look (trigger_rules.lua, multi). Each player's own copy of these
+-- normally fires when they get there, but these would put the enemies in one world only. -> its rule, or nil
+function HK.ambushMulti(t)
+    local rules = AMP_TRIGGER_RULES and AMP_TRIGGER_RULES[GetMapName()]
+    local o, class = t:GetOrigin(), t:GetClassname()
+    for _, v in ipairs(rules and rules.multi or {}) do
+        if v[4] == class and math.abs(o.x - v[1]) < HK.AMBUSH_MATCH and math.abs(o.y - v[2]) < HK.AMBUSH_MATCH
+            and math.abs(o.z - v[3]) < HK.AMBUSH_MATCH then
+            return v
+        end
+    end
+end
+
+function HK.startAmbush(t, ref, rule)
+    if t:Attribute_GetIntValue("amp_ts", 0) == 1 then return W.skip("in tg", ref, nil, "we set it off already") end
+    t:Attribute_SetIntValue("amp_ts", 1)
+    W.ioQuiet["tg " .. ref] = Time() + IO_ECHO
+    W.tgFiredAt = Time()
+    dbg("trigger %s: their ambush starts here too", ref)
+    t:FireOutput("OnTrigger", not W.journal and Entities:GetLocalPlayer() or nil, t, nil, 0)
+    if not rule[5] then DoEntFireByInstanceHandle(t, "Kill", "", 0.1, nil, nil) end
+end
+
 local function onTrigger(ref, from, how)
     local t = resolve(ref)
+    local rule = t and HK.ambushMulti(t)
+    if rule then return HK.startAmbush(t, ref, rule) end
     if not t or t:GetClassname() ~= "trigger_once" then
         return W.skip("in tg", ref, nil, t and "it's a %s here" or "not here (already fired, or never was)", t and t:GetClassname())
     end
@@ -2176,7 +2396,7 @@ local function onOutput(ref, output, from)
     if not e then return end
     local class = e:GetClassname()
     if HK.mineHeard(e, ref, output, from) then return end
-    if HK.looseHeard(e, ref, output) then return end
+    if HK.looseHeard(e, ref, output, from) then return end
     local allowed = IO_SET[class]
     if not allowed or not allowed[output] then return W.skip("in io", ref, output, "not shared for %s", class) end
     if W.panelOpened(e, ref, output, from) then return end
@@ -2215,7 +2435,7 @@ local function onOutput(ref, output, from)
         W.ioQuiet[id] = now + IO_ECHO
     end
     local p = Entities:GetLocalPlayer()
-    if class == "prop_animinteractable" and output:sub(1, 12) == "OnCompletion" and not W.journal then settleAnim(e) end
+    if class == "prop_animinteractable" and output:sub(1, 12) == "OnCompletion" and not W.journal then settleAnim(e, output) end
     local input = IO_INPUTS[class] and IO_INPUTS[class][output]
     if input then
         DoEntFireByInstanceHandle(e, input, "", 0, p, p)
@@ -3075,8 +3295,15 @@ local function hostSendAudit()
         local st = W.props[e]
         -- (not ones that fell out of the level: nothing to put right there)
         if not (st and (st.owner or st.remote)) and not held(e) and e:GetOrigin().z > -15000 then
-            local o, a = e:GetOrigin(), e:GetAngles()
-            send("pa", ref, f1(o.x), f1(o.y), f1(o.z), f1(a.x), f1(a.y), f1(a.z))
+            -- (what another player put down rests where they left it, not where our copy of it came to lie)
+            local at = W.restAt[e]
+            if not at then
+                local o, a = e:GetOrigin(), e:GetAngles()
+                at = { o.x, o.y, o.z, a.x, a.y, a.z }
+            else
+                W.onPropAudit(ref, Vector(at[1], at[2], at[3]), at[4], at[5], at[6])
+            end
+            send("pa", ref, f1(at[1]), f1(at[2]), f1(at[3]), f1(at[4]), f1(at[5]), f1(at[6]))
         end
     end
 end
@@ -3284,6 +3511,8 @@ local function onPropAudit(ref, pos, ax, ay, az)
     W.seen[e] = pose(e)
 end
 
+W.onPropAudit = onPropAudit         -- (the host's own copy, for the audit above)
+
 local function onKilled(ref, near)
     local e = npcByRef(ref, near)
     if not e then return end
@@ -3384,6 +3613,7 @@ function W.Tick(now, p)
         HK.stations()
     else
         hookSome()   -- (one class a frame: light)
+        HK.grabs(now)
     end
     if isHost() then
         if heavyDue(now, "nextNpcSend", 0.25) then hostSendNpcs(now) end
@@ -3462,7 +3692,8 @@ function W.Receive(from, kind, a)
     elseif kind == "pg" then
         local e = resolve(ref)
         local class = e and e:GetClassname() or ""
-        if class:sub(1, 5) == "item_" and not personalItem(class) and not W.ownItem(class) and not questItem(e) and not held(e) then
+        if class:sub(1, 5) == "item_" and not personalItem(class) and not W.ownItem(class) and not held(e)
+            and (not questItem(e) or HK.batteryUsed(e, from)) then
             W.suppressItem[ref] = true
             -- (our own name for it can differ from theirs: what we'd send when it goes)
             if W.items[e] then W.suppressItem[W.items[e].ref] = true end
@@ -3591,6 +3822,8 @@ function W.OnPickup(idx)
     if e and IsValidEntity(e) then W.lastGrab = { e = e, t = Time() } end
     HK.trackGrenade(e)
     if not e or not IsValidEntity(e) or not propClass(e) then return end
+    if W.mixedUp(e) then return end
+    W.gone[e], W.restAt[e], W.strayTries[e] = nil, nil, nil
     local st = propState(e)
     if st.remote then releaseRemote(st) end
     st.owner = myId()

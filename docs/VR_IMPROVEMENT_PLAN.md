@@ -18,7 +18,13 @@ Finding numbers (C1, H1, M1...) and phase numbers are cited from the code and th
 | Wrist pockets disappeared a few levels in, for good | C1: the other player's pickup deleted the pocketed item; the broken state spread through the host's saves | Built; pocket tracking seen working |
 | Pickup duplication seems random | H1: pickups were guessed from what disappeared nearby | Built |
 | Trapped behind scripted doors (Russell's lab, the glove room) | C3: the other player's trigger replayed wherever you stood, closing the door on you | Built |
-| A crank-driven roller door the second player couldn't open | C3b: the replayed completion locked a crank that had sprung back | Built |
+| A crank-driven roller door the second player couldn't open | C3b: the replayed completion locked a crank that had sprung back. Third session: still shut, because the roller doors' wheels come from templates after the load's hooks, so taking hold of one was never noticed and nothing was sent | Built: `HK.grabs`; a completion without any progress winds ours all the way |
+| A battery put in a power unit opened the door only for whoever put it in (third session, `a2_headcrabs_tunnel`) | The socket's relay wasn't shared; the other player had to put their own copy in. All 13 units in the campaign | Built: `HK.SOCKET_RELAY` |
+| Enemies only one player could see (third session) | Ambushes behind a `trigger_multiple` or `trigger_look` came only for whoever walked in: only `trigger_once` was shared. All the named enemies the guest lacked that were traced (12 spawns) | Built: `AMP_TRIGGER_RULES.multi`, 35 in the campaign |
+| Loading zones' floors floated or lay off to the side (third session) | One trace from the middle of the exit, which could hit the player in it, gave the height of one flat box, also on slopes and over walls; turned exits (from a2_train_yard on) were drawn and checked unturned | Built: `A.ZoneFloor`. Which of these they saw isn't in the logs |
+| Padlocks, the flashlight and the other single things weren't shared in a world loaded from a save (third session's logs, both players) | A save carries the hooks, but `AMP_Loose_*` was only defined in the game that had made them | Built: defined up front |
+| Objects fly about, boxes don't stay where they're put (third session) | Four causes in the logs: the host's game shoved things beside the guest (no object of theirs near in over half of those within reach of them: most likely the guest's avatar) and streamed that to them (217 of its 690 streams began nearer the guest); the audit moved a box the guest had put down to where the host's copy had come to lie; rubble first seen in mid-air was matched to the wrong pieces; nearly half the host's prop messages were objects falling for ever under the level | Built: `W.theirs`, `W.restAt`, `W.mixedUp`, `W.fellOut` |
+| No hands after the exit to a2_train_yard, both players (third session) | A level change carries what's inside the landmark's `trigger_transition`; that exit reaches out of it and both stood in the part that does, at the four exits before inside. The loss is in the saves made after it | Built: only the part inside counts as the exit (`exit_volumes.lua`) |
 | Stuck at the vent before Eli's hallway and the window into Russell's, depending on who opened it | The vent cover was handed back to physics in the other game and dropped shut. The level shutting the window behind the first player was sent on as if they had done it | Built, with the two sliding windows (station street, hotel) and the processing plant's vent |
 | Stuck in the crashed van (chapter 1) | Putting Russell's headset on opens the van and wasn't shared; grabbing it was, so the other player's drone thought theirs was gone | Built |
 | More places like those (campaign scan, [agent/BLOCKERS.md](agent/BLOCKERS.md)) | Nine padlocked doors, a train's barred doors, the train yard console, keycard doors and the first reviver's door opened only for whoever opened them; four ways in shut on a player who wasn't in yet | Built |
@@ -54,7 +60,13 @@ Finding numbers (C1, H1, M1...) and phase numbers are cited from the code and th
 |---|---|
 | Held and pocketed items (C1, C2) | Where the game keeps pocketed items: "isn't with us any more" lines show marks cleared, rightly or wrongly. The engine's own "deleted while in the wrist pocket" line must not appear |
 | Held-back triggers (C3) | The story moves on after a teleport; nothing needed hangs on a trigger only one player reaches |
-| Cranks (C3b), the winch | "worked to": how far up (0 to 1) against the cycle, which shows how `GetCycle` runs on a wheel of several turns; the other log's "settled at" |
+| Roller doors' cranks (C3b) | `out ai` lines and "worked to" on a2_pistol, a2_hideout and a2_drainage; "finished by another player, unseen" means the grab was still missed |
+| Ambushes | "their ambush starts here too"; no `np`/`ne` lines with `MISSING` for long; no enemies twice (a look or multiple trigger firing again) |
+| Loading zones | On the ground, the right shape on slopes and at turned exits (the first is a2_train_yard's); turned ones use `DebugDrawBoxDirection`, not seen in VR yet |
+| Objects | `stray:` lines (put back: rightly?), and none of them for something a player really moved; `gone:` only for things under the level; a box stays where it's put in both games |
+| Hands after an exit | `leaving from ... (carried: true)`, then a `gun (` line in the next level |
+| Power units | One `io ..._powerunit_relay_battery_inserted OnTrigger`, the other's door opens, their battery goes (`pg`) |
+| Hooks after a load | No "unknown private or global script function" line in either console log |
 | Push buttons | `OnIn` fires in VR |
 | Tripmines | `OnHackSuccess` / `OnExplode` / `OnExplodeTaken` in the `io` lines (does the mine or its socket say it, or only the event: "no output said which"); `DeactivateMine` really disarms; `OnExplode` arrives before the mine is gone; after a load a disarmed mine stays so; the explosion is heard |
 | Vent, windows, van, padlocks | The steps in PLAYTEST.md; `io` lines for the names in BLOCKERS.md |
@@ -257,8 +269,19 @@ lost to the console's length limit; resin made after loading never matched; the 
 holding while falling; gun upgrades not shown; controller-name spam in the logs; 35 uses sent by the gun's own hand-pose
 helper. Expected and left alone: misses for things that exist in one world only (crate contents, spawner enemies).
 
-Nothing built since (separate supplies, lifts, barnacles, grenades, colored loading zones, the vent, window, van and
-blocker fixes) has been played yet.
+**Third (2026-12-15, a2_quarantine_entrance to a2_train_yard, about 80 min, both on build 5e2a3b1a).** Seen in the logs:
+health stations healed both players; one player's winch was followed by the other (at 0.257 of the way its completion was
+2.054 and its cycle 0.054, so `GetCycle` is the fraction of the current turn); `OnAttachedToHand` fires, and both got the
+flashlight and the shotgun; host reloads were followed; `OnIn` fires; barnacles; no script error, no "Command too long", no
+"deleted while in the wrist pocket", no drift resync. Found and since fixed: the rows above that name the session. Every one-off
+message either game sent was logged as received by the other (1,428, and 6,894 resting positions): the sync is
+missing rules, not losing messages. The host's log is bigger because it runs the enemies and streams most props.
+Not explained by the logs: the marks at 19:43 (a2_quarantine_entrance, the console), 19:57 and 19:58 (a2_pistol, first
+headcrabs), 20:22 and 20:24 (a2_headcrabs_tunnel, armored and black headcrabs), 20:41 (a2_drainage, just before barrels
+exploding killed both). In a2_hideout (20:06 to 20:08) the guest stayed on one spot until the host brought them over: stuck
+or waiting, the log can't say.
+
+Not played yet: lifts, tripmines, grenades, the vent, the windows, the van and everything after a2_train_yard.
 
 ## 6. Limits that stay
 

@@ -64,6 +64,9 @@ opens)?
 - [ ] With a health pen or grenade in a wrist pocket, the other player takes theirs: yours should stay put.
 - [ ] Do the wrist pockets still work after a few levels, a death and a resync?
 - [ ] A battery or keycard one player picks up: does a copy appear in front of the other?
+- [ ] One of you puts a battery in a power unit: does the door open (or the power come on) for both, without the other
+  putting theirs in?
+- [ ] One of you cranks a roller door up: does it rise for the other too, and stay up?
 - [ ] The health station's bug canister: after one player uses theirs, can the other still use their own? (It shouldn't
   move or float.)
 - [ ] Anything else that **duplicated** or **vanished**: what was it, and who took it first?
@@ -74,7 +77,9 @@ opens)?
 - [ ] One of you takes a lift alone: the other's should stay put and still work when they get in. If they use **Go to
   them** instead, do they end up with you, not in the shaft?
 - [ ] The processing plant's hoist lift and the water tower's cranes: do they end up in the same place for both?
-- [ ] An ambush (enemies appear when you walk into a room): do both players get the enemies?
+- [ ] An ambush (enemies appear when you walk into a room): do both players get the enemies, and only once? Press
+  **Mark problem** when one of you sees an enemy the other doesn't.
+- [ ] Loading zones: does the colored floor lie on the ground, where you have to stand?
 - [ ] One of you gets caught by a barnacle: does the other shooting it free you? (Tell them: the game shows no message.)
 - [ ] A reviver heart in its socket: does anything odd happen to the other player?
 - [ ] The other player arms and throws a grenade: do you see it in their hand and in the air, and see and hear it go off?
@@ -89,6 +94,9 @@ opens)?
 - [ ] It's brighter, and seen from about 15 m, while the other player waits in it, and green while you stand in it.
 - [ ] No text anywhere in VR except the other player's name.
 - [ ] Crates and barrels the other player moved: does anything hang in the air?
+- [ ] Put down and stack a few boxes near each other: do they stay put for both of you? Does anything still fly off, or jump
+  back to where it was after you moved it?
+- [ ] After every level exit: do you both still have your hands? Stand on the colored floor, which can be smaller than before.
 - [ ] Movement and thrown objects: smooth, or jittery?
 - [ ] Glowing eyes on an avatar: whose, where, and roughly when?
 

@@ -34,8 +34,16 @@ The patterns behind the bugs found so far. Check new work against them.
   it with the door shut.
 - **A `prop_animinteractable`'s numbers:** completion counts turns, 0 to `limitforward` (`SetCompletionValue`,
   `SetReturnToCompletionAmount`, `targetcompletionvalue*`); `Position` is 0 to 1 over that range (it feeds
-  `func_movelinear.SetPosition`, and a `math_remap` from 0-1 behind a wheel of 25 turns); `GetCycle` is the animation. They
-  only agree when `limitforward` is 1. `HK.WINDERS` measures what the wheel moves instead.
+  `func_movelinear.SetPosition`, and a `math_remap` from 0-1 behind a wheel of 25 turns); `GetCycle` is the fraction
+  of the current turn (seen: completion 2.054, cycle 0.054). They only agree when `limitforward` is 1. `HK.WINDERS` measures what the wheel moves instead.
+- **A save carries `RedirectOutput` connections and attributes, not the Lua functions they name.** A function defined only
+  when its hook is made is missing in every world loaded from a save ("attempted to invoke unknown private or global script
+  function" in console.log), and the saved mark keeps it from being made again. Define them when the script loads.
+- **Most ambushes are a trigger and a `point_template`.** The trigger is often a `trigger_multiple` whose `ForceSpawn` has a
+  limit of one ("x1" in `devtools/ents.py`), not a `trigger_once`.
+- **`npc_proxy` is an NPC to `IsNPC()`** (health 0, a new one every few steps of the player), but not an enemy.
+- **A trace from inside a trigger can start in, or land on, the player standing there:** pass `ignore`.
+- **Things spawned from a template** (`ForceSpawn`, also at `OnMapSpawn`) aren't there yet when the load's hooks run.
 - **An output in a class that isn't shared** can be what opens the way: a padlock's `OnTakeDamage` unlocks the door,
   while its breaking (shared) only removes it. Wiring that looks fine isn't enough: check what the mod really does with
   each object in the chain.
@@ -76,7 +84,6 @@ Check these against a session's log, or in the game, before building on them.
   still open in review MEDIUM-8.
 - Tripmines: `DeactivateMine` and `PreventTripping` disarm one that nobody hacked; whether a save keeps that; `OnExplode`
   fires before the mine is gone; the sound event `Tripmine.Explode` (named in server.dll, not heard yet).
-- `OnAttachedToHand` fires for the flashlight in VR when it's taken.
 - `GetBoundingMins/Maxs` don't follow the entity's rotation.
 - A shot's trace starts 4 units past the muzzle and ignores only the player: it could hit their own hand or gun.
 
@@ -155,7 +162,12 @@ python -I devtools/ents.py "<HLA>/game/hlvr/maps/a1_intro_world_2.vpk" locker
   of MurmurHash2-keyed values, seed 0x31415926; names in `KNOWN_KEYS`, others print as `#hash`) and `m_connections`
   (`m_outputName`, `m_targetName`, `m_inputName`, `m_overrideParam`, `m_flDelay`, `m_nTimesToFire`).
 - Names print with the compiler's `[PR#]` marker, in connections too; a leading `@` stays in the game.
-- Brush volumes (triggers, clips) are models (`maps\<map>\entities\*.vmdl`): their size isn't in the keyvalues.
+- Brush volumes (triggers, clips) are models (`maps\<map>\entities\*.vmdl`): their size isn't in the keyvalues, but the
+  `.vphys_c` beside it has their sides and corners (`gen_exit_volumes.hull`). A box can be turned inside the brush with
+  `angles` 0: the bounds Lua gets are then too big.
+- A player outside the landmark's `trigger_transition` at a level change arrives without hands, and stays so in later saves
+  (third session: 2 of 2 outside lost them, 8 of 8 inside kept them; the cause isn't confirmed in the game itself).
+  Exits mostly outside theirs are left as the game has them: a5_vault (26% inside), a2_train_yard back to a2_drainage (0%).
 - `func_physical_button`: 69 of the campaign's connections are on `OnIn`, 6 on `OnPressed`.
 - Whole-campaign scans: `devtools/scan_scripted.py` (SCRIPTED_MOMENTS.md), `devtools/scan_blockers.py` (BLOCKERS.md),
   `devtools/gen_trigger_rules.py` (`trigger_rules.lua`).

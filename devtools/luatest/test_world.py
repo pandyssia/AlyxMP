@@ -340,6 +340,55 @@ def test_ambush_trigger_from_the_map_rules_fires_at_once_far_away():
     assert s.errors() == {}
 
 
+@pytest.mark.parametrize("src", ["host", "guest"])
+def test_an_ambush_behind_a_trigger_multiple_comes_for_both(src):
+    """Session of 2026-12-15: only trigger_once was shared, so zombies, headcrabs and manhacks behind a trigger_multiple
+    were in one player's world only (a2_headcrabs_tunnel's second darkness room, a2_drainage, a2_train_yard)."""
+    sc = Scenario(map="a2_headcrabs_tunnel").add("trigger_multiple", key="amb", origin=(1216, -2044, -68))
+    sc.add("trigger_multiple", key="own", origin=(0, 500, 0))                  # (not listed: each player's own)
+    sc.place_player("host", (0, 0, 0)).place_player("guest", (0, 50, 0))
+    s = Session(sc)
+    a, b = (s.host, s.guest) if src == "host" else (s.guest, s.host)
+    for key in ("amb", "own"):
+        b.record_output(b.e(key), "OnTrigger")
+    theirs, own = b.e("amb"), b.e("own")
+    a.fire_output(a.e("amb"), "OnTrigger")
+    a.fire_output(a.e("own"), "OnTrigger")
+    s.run(1.5)
+    a.fire_output(a.e("amb"), "OnTrigger")        # (still standing in it)
+    s.run(1.0)
+    assert len(b.outputs_fired(theirs, "OnTrigger")) == 1
+    assert b.outputs_fired(own, "OnTrigger") == []
+    me, them = (1, 2) if src == "host" else (2, 1)
+    assert len([m for m in s.sent(src=me, kind="tg")]) == 1 and not s.sent(src=them, kind="tg")
+    assert s.errors() == {}
+
+
+def test_an_ambush_we_already_set_off_is_not_started_again():
+    sc = Scenario(map="a2_headcrabs_tunnel").add("trigger_multiple", key="amb", origin=(58, -602, 16))   # (keep)
+    sc.place_player("host", (0, 0, 0)).place_player("guest", (0, 50, 0))
+    s = Session(sc)
+    g = s.guest.e("amb")
+    s.guest.record_output(g, "OnTrigger")
+    s.guest.fire_output(g, "OnTrigger")
+    s.run(0.05)
+    s.host.fire_output(s.host.e("amb"), "OnTrigger")
+    s.run(2.0)
+    assert len(s.guest.outputs_fired(g, "OnTrigger")) == 1
+    assert s.guest.valid(g)                       # (it does more than start the ambush)
+    assert s.errors() == {}
+
+
+def test_the_games_own_npc_proxy_is_not_sent_as_an_enemy():
+    s = world_session()
+    s.host.spawn("npc_proxy", origin=(50, 0, 0))
+    z = s.host.spawn("npc_zombie", name="real_one", origin=(90, 0, 0), model="models/zombie.vmdl")
+    s.run(6.0)
+    refs = {str(m) for m in s.sent(src=1, kind="nh")}
+    assert len(refs) == 1 and "real_one" in refs.pop()
+    assert s.errors() == {}
+
+
 def test_teleport_to_a_player_fires_their_held_back_triggers_in_order():
     """Review HIGH-4: "Go to them" puts you past the triggers; they fire then, oldest first."""
     sc = Scenario().add("trigger_once", key="t1", origin=(1000, 0, 0))
@@ -1828,6 +1877,108 @@ def test_the_floor_is_drawn_once_a_tick_so_it_does_not_flicker():
     assert len(times) == len(set(times))
 
 
+def tiles(game, s, pos):
+    """Everything drawn on the floor in the last tick, with the player at pos."""
+    game.teleport_player(pos)
+    s.run(1.5)
+    boxes = list(game.F.boxes.values())
+    last = boxes[-1]["t"]
+    return [b for b in boxes if b["t"] == last]
+
+
+def test_an_exits_floor_lies_on_the_ground_not_on_whoever_stands_in_it():
+    """Session of 2026-12-15: exits' floors floated. The one trace from the middle of the exit hit the player in it."""
+    s = zone_session()
+    s.host.F.floor = 4
+    s.host.F.solid_player = True
+    near = tiles(s.host, s, (900, 0, 4))
+    assert [(b["z"], b["x"], b["hx"], b["hy"]) for b in near] == [(4, 1000, 60, 40)]      # (flat: one piece)
+    inside = tiles(s.host, s, (1000, 0, 4))
+    assert [b["z"] for b in inside] == [4]
+    assert s.errors() == {}
+
+
+def test_an_exits_floor_follows_a_step_and_leaves_out_where_there_is_no_ground():
+    s = zone_session()
+    s.host.F.ground = s.host.lua.eval("""function(x, y)
+        if y > 20 then return nil end              -- (nothing under it: a shaft, the far side of a wall)
+        return x < 1000 and 0 or 32 end""")
+    got = {round(b["z"]): b for b in tiles(s.host, s, (900, 0, 0))}
+    assert set(got) == {0, 32}
+    assert got[0]["x"] + got[0]["hx"] == pytest.approx(1000) and got[32]["x"] - got[32]["hx"] == pytest.approx(1000)
+    assert all(b["y"] + b["hy"] <= 24.1 for b in got.values())  # (to the nearest tile)
+    assert s.errors() == {}
+
+
+def test_a_turned_exit_is_drawn_and_counts_where_it_really_is():
+    """Many of the campaign's exits are turned (a3_hotel_*: 270, a3_distillery: 300); their bounds aren't."""
+    for yaw, spot in ((270, (1000, -55, 0)), (30, (1047, 27, 0))):
+        sc = Scenario().add("trigger_changelevel", key="exit", origin=(1000, 0, 0), mins="-60 -10 0", maxs="60 10 100",
+                            angles=(0, yaw, 0))
+        sc.place_player("host", (0, 0, 0)).place_player("guest", (0, 50, 0))
+        s = Session(sc)
+        s.host.A.ZONES = None
+        s.run(4.0)
+        b = tiles(s.host, s, (1000, -100, 0))[-1]
+        if yaw == 270:
+            assert (round(b["hx"]), round(b["hy"])) == (10, 60)
+        else:
+            assert b["dir"] == pytest.approx(30)
+        tiles(s.host, s, spot)
+        assert s.host.A.myZone is not None
+        tiles(s.host, s, (1055, 0, 0) if yaw == 270 else (1000, 40, 0))
+        assert s.host.A.myZone is None
+        assert s.errors() == {}
+
+
+def cornered_exit():
+    """An exit (940..1060) whose carried part ends at x = 1010."""
+    s = zone_session()
+    for g in (s.host, s.guest):
+        g.lua.execute("AMP.EXIT_VOLUMES = { [AMP.map] = { { 1000, 0, 0, { 1, 0, 1010 }, { -1, 0, -900 } } } }")
+        g.A.zoneFloors = g.lua.table()
+        g.F.floor = 0
+    s.run(4.0)                                              # (the exits are looked up every 3 s)
+    return s
+
+
+def test_only_the_part_of_an_exit_that_carries_your_hands_counts():
+    """Session of 2026-12-15: both left a2_drainage from a corner outside the volume that's carried along, and
+    arrived without hands."""
+    s = cornered_exit()
+    drawn = tiles(s.host, s, (900, 0, 0))
+    assert drawn and max(b["x"] + b["hx"] for b in drawn) <= 1020
+    tiles(s.host, s, (1040, 0, 0))
+    assert s.host.A.myZone is None                          # in the exit, but not where it carries you
+    tiles(s.host, s, (1000, 0, 0))
+    zone = s.host.A.myZone
+    assert zone is not None
+    s.host.teleport_player((1040, 0, 0))                    # stepped aside just as it goes
+    s.host.exec("amp_go %s" % zone)
+    assert s.host.origin(s.host.player)[0] == pytest.approx(1000)
+    assert s.errors() == {}
+
+
+def test_an_exit_with_no_ground_in_that_part_counts_as_a_whole():
+    s = zone_session()
+    h = s.host
+    h.lua.execute("AMP.EXIT_VOLUMES = { [AMP.map] = { { 1000, 0, 0, { 1, 0, 1010 }, { -1, 0, -900 } } } }")
+    h.F.ground = h.lua.eval("function(x, y) if x < 1012 then return nil end return 0 end")
+    h.A.zoneFloors = h.lua.table()
+    s.run(4.0)
+    tiles(h, s, (1040, 0, 0))
+    assert h.A.myZone is not None
+
+
+def test_the_exit_both_players_lost_their_hands_at():
+    s = Session(Scenario(map="a2_drainage"))
+    h = s.host
+    ok = h.lua.eval("""function(x, y)
+        return AMP.Carries({ id = "t", sides = AMP.ExitSides(Vector(1496.604, -1782.531, 112)) }, Vector(x, y, 32)) end""")
+    assert not ok(1435.9, -1807.4) and not ok(1406.0, -1840.7)      # where they stood
+    assert ok(1528, -1740)
+
+
 @pytest.mark.parametrize("novr", [False, True])
 def test_messages_and_labels_are_only_drawn_without_a_headset(novr):
     s = zone_session(novr=novr)
@@ -2345,6 +2496,127 @@ def test_only_a_door_wound_open_stays_there(wheel, stays):
     assert s.errors() == {}
 
 
+def late_wheel_session(m):
+    """The roller doors' wheels come from templates, after the mod has hooked the level."""
+    sc = Scenario(map=m[0])
+    sc.add("func_movelinear", key="mover", name=m[2], origin=(100, 0, m[3]))
+    sc.place_player("host", (0, 0, 0)).place_player("guest", (20, 20, 0))
+    s = Session(sc)
+    s.run(3.0)
+    wheels = {g.name: g.spawn("prop_animinteractable", name="[PR#]" + m[1], origin=(40, 0, 40)) for g in (s.host, s.guest)}
+    return s, wheels
+
+
+@pytest.mark.parametrize("doer", ["host", "guest"])
+def test_a_wheel_the_level_spawns_later_is_followed_too(doer):
+    """Session of 2026-12-15, a2_hideout: the guest wound the roller door up; the host's stayed shut."""
+    m = WINDERS[1]
+    s, wheels = late_wheel_session(m)
+    s.run(1.5)
+    me, other = (s.host, s.guest) if doer == "host" else (s.guest, s.host)
+    me.fire_output(wheels[me.name], "OnInteractStart")
+    for i in range(1, 11):
+        me.e("mover").SetAbsOrigin(me.e("mover"), me.lua.globals().Vector(100, 0, m[3] + m[4] * i / 20))
+        s.run(0.05)
+    s.run(0.5)
+    at = [float(v) for v in fired_inputs(other, other.e("mover"), "SetPosition")]
+    assert at and abs(at[-1] - 0.5) < 0.01
+    assert s.errors() == {}
+
+
+def test_a_door_wound_open_unseen_opens_for_the_other():
+    """Taken hold of before it was hooked: only its completion comes over, and ours still has to open."""
+    m = WINDERS[1]
+    s, wheels = late_wheel_session(m)
+    s.run(6.0)
+    s.guest.fire_output(wheels["guest"], "OnCompletionA")
+    s.run(0.5)
+    assert float(fired_inputs(s.host, s.host.e("mover"), "SetPosition")[-1]) == 1.0
+    assert fired_inputs(s.host, wheels["host"], "SetReturnToCompletionAmount") == ["4.0000"]
+    assert s.errors() == {}
+
+
+def test_a_winch_finished_unseen_is_left_alone():
+    m = WINDERS[0]
+    s = winch_session(*m[:5], 0.0)
+    s.guest.fire_output(s.guest.e("wheel"), "OnCompletionA")
+    s.run(0.5)
+    assert fired_inputs(s.host, s.host.e("mover"), "SetPosition") == []         # (it springs back: nothing to keep)
+    assert s.errors() == {}
+
+
+@pytest.mark.parametrize("map,cls,name,output", [
+    ("a2_drainage", "prop_physics", "3338_2522_padlock", "OnTakeDamage"),
+    ("a2_headcrabs_tunnel", "item_hlvr_prop_flashlight", "flashlight", "OnAttachedToHand"),
+    ("a2_headcrabs_tunnel", "logic_relay", "9658_118_powerunit_relay_battery_inserted", "OnTrigger"),
+    ("a2_train_yard", "prop_physics_override", "combine_console_handle", "OnPhysGunPickup"),
+])
+def test_single_things_count_in_a_world_loaded_from_a_save(map, cls, name, output):
+    """Session of 2026-12-15: a save carries the hooks (amp_lo and the connection), but the function they call was only
+    there in the game that had made them: "unknown ... script function AMP_Loose_OnTakeDamage"."""
+    s = Session(Scenario(map=map).place_player("host", (0, 0, 0)).place_player("guest", (20, 20, 0)))
+    s.run(0.2)
+    things = {}
+    for g in (s.host, s.guest):
+        e = things[g.name] = g.spawn(cls, name="[PR#]" + name, origin=(60, 0, 40))
+        e.Attribute_SetIntValue(e, "amp_lo", 1)
+        e.RedirectOutput(e, output, "AMP_Loose_" + output, e)
+        g.record_output(e, output)
+    s.run(0.5)
+    s.guest.fire_output(things["guest"], output)
+    s.run(0.5)
+    assert len(s.host.outputs_fired(things["host"], output)) == 1
+    assert s.errors() == {}
+
+
+# ---- batteries put in a power unit (HK.SOCKET_RELAY) -------------------------------------------------------
+SOCKETS = [
+    ("a2_headcrabs_tunnel", "9658_118"), ("a3_c17_processing_plant", "254_2183_1621"), ("a3_distillery", "11578_2131"),
+    ("a3_distillery", "11578_2132"), ("a3_distillery", "11578_2133"), ("a3_hotel_interior_rooftop", "2_5851"),
+    ("a3_hotel_interior_rooftop", "2_5859"), ("a3_hotel_interior_rooftop", "2_5861"),
+    ("a3_hotel_lobby_basement", "12_3451"), ("a3_hotel_lobby_basement", "417_149"),
+    ("a3_hotel_underground_pit", "2_518"), ("a4_c17_tanker_yard", "19_6993"), ("a4_c17_zoo", "295_469"),
+]
+
+
+def socket_session(map, unit):
+    sc = Scenario(map=map)
+    sc.add("logic_relay", key="relay", name="[PR#]%s_powerunit_relay_battery_inserted" % unit, origin=(60, 0, 40))
+    sc.add("trigger_lerp_object", key="slot", name="[PR#]%s_powerunit_trigger_battery" % unit, origin=(60, 0, 42))
+    sc.add("item_hlvr_prop_battery", key="battery", name="the_battery", origin=(30, 0, 40))
+    sc.place_player("host", (0, 0, 0)).place_player("guest", (20, 20, 0))
+    s = Session(sc)
+    s.run(0.5)
+    for g in (s.host, s.guest):
+        g.record_output(g.e("relay"), "OnTrigger")
+    return s
+
+
+@pytest.mark.parametrize("map,unit", SOCKETS)
+def test_a_battery_in_its_socket_counts_for_both(map, unit):
+    """Session of 2026-12-15: the host put the battery in and their door opened; the guest had to do it again."""
+    s = socket_session(map, unit)
+    h, g = s.host, s.guest
+    h.fire_output(h.e("relay"), "OnTrigger", activator=h.e("battery"))
+    s.run(1.0)
+    fired = g.outputs_fired(g.e("relay"), "OnTrigger")
+    assert len(fired) == 1 and fired[0][1] is None       # (the relay kills !activator: never our player)
+    assert len(fired_inputs(g, g.e("slot"), "Disable")) == 1
+    assert len(h.outputs_fired(h.e("relay"), "OnTrigger")) == 1
+    assert not g.valid(g.e("battery"))                   # (used up: none to spare for another socket)
+    assert s.errors() == {}
+
+
+def test_a_battery_the_level_destroys_stays_for_the_other():
+    """a2_quarantine_entrance destroys its battery where it mustn't go, and makes a new one."""
+    s = socket_session("a2_headcrabs_tunnel", "9658_118")
+    s.run(2.0)
+    s.host.e("battery").Kill(s.host.e("battery"))
+    s.run(1.0)
+    assert s.guest.valid(s.guest.e("battery"))
+    assert s.errors() == {}
+
+
 # ---- tripmines: disarmed or set off by one player, for both (HK.mine*) -----------------------------------
 MINE = "item_hlvr_weapon_tripmine"
 MINE_BOOM = "particles/entity/env_explosion/explosion_tripmine.vpcf"
@@ -2573,4 +2845,114 @@ def test_a_mine_they_disarmed_works_again_once_in_our_hand():
     g.fire_event("item_pickup", userid=2, item=MINE, item_name="", wasparentedto=0)
     s.run(0.5)
     assert len(fired_inputs(g, g.e("mine"), "AllowTripping")) == 1
+    assert s.errors() == {}
+
+
+# ---- objects flying about (session of 2026-12-15) ----------------------------------------------------
+def beside_the_guest():
+    """The crate rests beside the guest, out of the host's reach."""
+    s = world_session()
+    s.host.teleport_player((200, 0, 0))
+    s.guest.teleport_player((480, 0, 0))
+    s.run(2.0)
+    return s
+
+
+def test_an_object_beside_the_guest_shoved_only_in_the_hosts_game_goes_back():
+    """The host's copy of the guest's avatar shoved a crate beside the guest, and the host streamed that to them."""
+    s = beside_the_guest()
+    h_crate, g_crate = s.host.e("crate"), s.guest.e("crate")
+    h0, g0 = s.host.origin(h_crate), s.guest.origin(g_crate)
+    push_prop(s, s.host, h_crate, dx=40)
+    s.run(3.0)
+    assert s.sent(src=1, kind="p") == [] and s.sent(src=1, kind="pr") == []
+    assert s.guest.origin(g_crate) == g0
+    assert s.host.origin(h_crate) == pytest.approx(h0)
+    assert s.errors() == {}
+
+
+def test_something_that_keeps_shoving_it_does_not_make_it_pop_back_for_ever():
+    s = beside_the_guest()
+    h_crate = s.host.e("crate")
+    for _ in range(5):
+        push_prop(s, s.host, h_crate, dx=40)
+        s.run(4.0)
+    assert s.host.origin(h_crate)[0] > 550
+    assert s.errors() == {}
+
+
+def test_the_host_still_moves_what_is_within_reach_or_in_hand():
+    s = beside_the_guest()
+    s.host.teleport_player((460, -30, 0))
+    s.run(0.5)
+    push_prop(s, s.host, s.host.e("crate"), dx=40)
+    s.run(1.5)
+    assert s.sent(src=1, kind="pr")
+    assert s.guest.origin(s.guest.e("crate"))[0] == pytest.approx(560, abs=3)
+
+
+def test_what_the_guest_put_down_is_audited_where_they_left_it():
+    """The host's copy came to lie a little differently, and the audit then moved the guest's crate to match it."""
+    s = world_session()
+    s.run(1.0)
+    push_prop(s, s.guest, s.guest.e("crate"), dx=80)
+    s.run(1.5)
+    assert s.sent(src=2, kind="pr")
+    h_crate = s.host.e("crate")
+    s.run(2.0)
+    at = s.guest.origin(s.guest.e("crate"))
+    s.host.set_origin(h_crate, (at[0] + 5, at[1] + 3, at[2] - 5))      # (tipped over, less than a move)
+    s.host.lua.eval("function(e) e:SetAngles(0, 40, 0) end")(h_crate)
+    s.run(12.0)
+    audits = [m.payload.split() for m in s.sent(src=1, kind="pa")]
+    assert audits and all(abs(float(a[2]) - at[0]) < 0.2 and abs(float(a[4]) - at[2]) < 0.2 for a in audits)
+    assert s.guest.origin(s.guest.e("crate")) == pytest.approx(at, abs=0.2)
+    assert s.host.origin(h_crate) == pytest.approx(at, abs=0.2)
+    assert s.errors() == {}
+
+
+def flying(game, pos, model="models/rubble.vmdl"):
+    e = game.spawn(PROP, origin=pos, model=model)
+    game.set_velocity(e, (200, 0, 100))
+    return e
+
+
+def test_rubble_first_seen_in_the_air_is_each_games_own():
+    s = world_session()
+    s.run(3.0)
+    hs = [flying(s.host, (520 + 8 * i, 0, 40)) for i in range(3)]
+    gs = [flying(s.guest, (524 + 8 * i, 5, 44)) for i in range(3)]
+    s.run(1.0)
+    before = [s.guest.origin(g) for g in gs]
+    for h in hs:
+        push_prop(s, s.host, h, dx=90, vel=(200, 0, 100))
+    s.run(1.0)
+    assert s.sent(kind="p") == []
+    assert [s.guest.origin(g) for g in gs] == before
+
+
+def test_a_single_thing_that_appears_in_the_air_is_still_shared():
+    s = world_session()
+    s.run(3.0)
+    h, g = flying(s.host, (150, 0, 40)), flying(s.guest, (154, 5, 44))
+    s.run(1.0)
+    push_prop(s, s.host, h, dx=60, vel=(200, 0, 100))
+    s.run(1.0)
+    assert s.sent(src=1, kind="pr")
+    assert s.guest.origin(g)[0] == pytest.approx(210, abs=3)
+
+
+def test_an_object_that_fell_out_of_the_level_is_not_streamed_for_ever():
+    s = world_session()
+    s.run(1.0)
+    crate = s.host.e("crate")
+    x, y, z = s.host.origin(crate)
+    s.host.set_velocity(crate, (0, 0, -900))
+    for i in range(300):
+        s.host.set_origin(crate, (x, y, z - 30 * i))
+        s.step()
+    sent = len(s.sent(src=1, kind="p"))
+    assert 0 < sent < 60
+    s.run(3.0)
+    assert len(s.sent(src=1, kind="p")) == sent
     assert s.errors() == {}

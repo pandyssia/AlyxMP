@@ -239,6 +239,7 @@ A.dimmed = nil
 A.cfg = A.cfg or {}
 A.zones = {}
 A.zoneArmed = {}
+A.zoneFloors = {}           -- zone id -> the ground under it (A.ZoneFloor)
 -- level-change triggers the map has switched on since it loaded (zones.lua "after"), by zone key
 if not (A.zoneOn and A.zoneOn.map == GetMapName()) then A.zoneOn = { map = GetMapName() } end
 A.zoneHooked = {}
@@ -285,6 +286,7 @@ A.isVR = IS_VR
 DoIncludeScript("alyxmp/trigger_rules.lua", nil)   -- (data for world.lua, generated from the maps)
 DoIncludeScript("alyxmp/world.lua", nil)
 DoIncludeScript("alyxmp/zones.lua", nil)
+DoIncludeScript("alyxmp/exit_volumes.lua", nil)
 
 ---------------------------------------------------------------------------------------------------
 -- HUD: the engine's screen-text overlay, set in Half-Life: Alyx's own UI typeface (Raju, from its
@@ -1258,6 +1260,154 @@ function AMP_ZoneSwitchedOn(self)
     end, "amp_zone_on", s.delay + 0.05) end
 end
 
+-- A point as a turned brush sees it, relative to its origin: GetBoundingMins/Maxs don't follow its rotation
+-- (many of the campaign's exits are turned). They only ever turn around the vertical.
+function A.ToLocal(o, yaw, pt)
+    local d = pt - o
+    if yaw == 0 then return d end
+    local c, s = math.cos(math.rad(yaw)), math.sin(math.rad(yaw))
+    return Vector(d.x * c + d.y * s, d.y * c - d.x * s, d.z)
+end
+
+function A.FromLocal(o, yaw, x, y, z)
+    local c, s = math.cos(math.rad(yaw)), math.sin(math.rad(yaw))
+    return Vector(o.x + x * c - y * s, o.y + x * s + y * c, z)
+end
+
+-- A level change only carries what's inside the volume named after its landmark (trigger_transition), and some exits
+-- reach out of theirs: both players left a2_drainage from such a corner and arrived without their hands, in their
+-- saves too (session of 2026-12-15). So only the part inside counts as the exit, and is drawn.
+-- (With no ground in that part, the whole exit counts after all: better than no way on.)
+function A.Carries(z, pt)
+    local f = A.zoneFloors[z.id]
+    if f and f.whole then return true end
+    for _, s in ipairs(z.sides or {}) do
+        if s[1] * pt.x + s[2] * pt.y > s[3] then return false end
+    end
+    return true
+end
+
+function A.ExitSides(o)
+    for _, e in ipairs(A.EXIT_VOLUMES and A.EXIT_VOLUMES[A.map] or {}) do
+        if math.abs(o.x - e[1]) < 4 and math.abs(o.y - e[2]) < 4 and math.abs(o.z - e[3]) < 4 then
+            local sides = {}
+            for i = 4, #e do sides[#sides + 1] = e[i] end
+            return sides
+        end
+    end
+end
+
+-- The ground under an exit, tile by tile: it can slope, have steps, or reach into a wall or over a drop, where one
+-- flat box hung in the air or lay off to the side. Traced once per exit, a few tiles a tick.
+A.TILE = 16                   -- a tile's size, and at most...
+A.TILES = 12                  -- ...this many each way
+A.TILE_TRACES = 8             -- tiles traced per tick
+A.TILE_ROOM = 32              -- ground with less room than this above it isn't where anyone stands
+
+-- the heights of the ground in one spot, top down: what's above the exit's ceiling or under its floor can count too
+function A.GroundAt(z, p, x, y)
+    local found, bottom = {}, z.mins.z - 64
+    local top = z.maxs.z - 1
+    for _ = 1, 16 do
+        if top <= bottom then break end
+        local from = A.FromLocal(z.origin, z.yaw, x, y, top)
+        local tr = { startpos = from, endpos = Vector(from.x, from.y, bottom), ignore = p, mask = MASK_PLAYERSOLID }
+        TraceLine(tr)
+        if tr.startsolid or (tr.hit and (tr.fraction or 1) <= 0) then
+            top = top - 16                        -- (inside something: start lower)
+        elseif tr.hit then
+            local e = tr.enthit
+            local class = e and IsValidEntity(e) and e.GetClassname and e:GetClassname() or ""
+            -- (not on top of things that can move, or of anybody)
+            local loose = class:match("^prop_physics") or class:match("^npc_") or class:match("^item_") or class == "player"
+            if not loose and top - tr.pos.z >= A.TILE_ROOM then found[#found + 1] = tr.pos.z end
+            top = tr.pos.z - 16
+        else
+            break
+        end
+    end
+    return found
+end
+
+-- -> the pieces to draw ({ x, y, hx, hy, z }, relative to the exit), or nil while still looking
+function A.ZoneFloor(z, p)
+    local f = A.zoneFloors[z.id]
+    if not f then
+        local w, h = z.lmaxs.x - z.lmins.x, z.lmaxs.y - z.lmins.y
+        f = { nx = math.max(1, math.min(A.TILES, math.ceil(w / A.TILE))), ny = math.max(1, math.min(A.TILES, math.ceil(h / A.TILE))),
+            ground = {}, done = 0 }
+        f.w, f.h = w / f.nx, h / f.ny
+        A.zoneFloors[z.id] = f
+    end
+    local all = f.nx * f.ny
+    for _ = 1, A.TILE_TRACES do
+        if f.done >= all then break end
+        local i, j = f.done % f.nx, math.floor(f.done / f.nx)
+        local x, y = z.lmins.x + (i + 0.5) * f.w, z.lmins.y + (j + 0.5) * f.h
+        f.ground[f.done] = A.Carries(z, A.FromLocal(z.origin, z.yaw, x, y, 0)) and A.GroundAt(z, p, x, y) or {}
+        f.done = f.done + 1
+    end
+    if f.done < all then return nil end
+    -- of several floors, the one nearest our feet
+    local feet = p:GetOrigin().z
+    if f.pieces and math.abs(feet - f.feet) < 16 then return f.pieces end
+    f.feet = feet
+    local rows = {}
+    for j = 0, f.ny - 1 do
+        local run
+        for i = 0, f.nx - 1 do
+            local best
+            for _, g in ipairs(f.ground[j * f.nx + i]) do
+                if not best or math.abs(g - feet) < math.abs(best - feet) then best = g end
+            end
+            if run and best and math.abs(best - run.z) < 1 then
+                run.to = i
+            else
+                run = best and { from = i, to = i, j = j, last = j, z = best } or nil
+                if run then rows[#rows + 1] = run end
+            end
+        end
+    end
+    -- (runs that line up with one in the row before are one piece: level ground is a single box)
+    local pieces, open = {}, {}
+    for _, r in ipairs(rows) do
+        local joined
+        for _, q in ipairs(open) do
+            if q.last == r.j - 1 and q.from == r.from and q.to == r.to and math.abs(q.z - r.z) < 1 then
+                q.last, joined = r.j, true
+                break
+            end
+        end
+        if not joined then open[#open + 1] = r end
+    end
+    for _, r in ipairs(open) do
+        pieces[#pieces + 1] = { x = z.lmins.x + (r.from + r.to + 1) / 2 * f.w, y = z.lmins.y + (r.j + r.last + 1) / 2 * f.h,
+            hx = (r.to - r.from + 1) / 2 * f.w, hy = (r.last - r.j + 1) / 2 * f.h, z = r.z }
+    end
+    -- (no ground found at all: the bottom of the exit, as a whole)
+    if #pieces == 0 then
+        f.whole = true
+        pieces[1] = { x = (z.lmins.x + z.lmaxs.x) / 2, y = (z.lmins.y + z.lmaxs.y) / 2,
+            hx = (z.lmaxs.x - z.lmins.x) / 2, hy = (z.lmaxs.y - z.lmins.y) / 2, z = z.mins.z }
+    end
+    f.pieces = pieces
+    return pieces
+end
+
+function A.DrawPiece(z, q, look, alpha)
+    local o = A.FromLocal(z.origin, z.yaw, q.x, q.y, q.z)
+    local turn = z.yaw % 180
+    if turn < 0.5 or turn > 179.5 then
+        DebugDrawBox(o, Vector(-q.hx, -q.hy, 1), Vector(q.hx, q.hy, 2), look[1], look[2], look[3], alpha, 0)
+    elseif math.abs(turn - 90) < 0.5 then
+        DebugDrawBox(o, Vector(-q.hy, -q.hx, 1), Vector(q.hy, q.hx, 2), look[1], look[2], look[3], alpha, 0)
+    else
+        local a = math.rad(z.yaw)
+        DebugDrawBoxDirection(o, Vector(-q.hx, -q.hy, 1), Vector(q.hx, q.hy, 2), Vector(math.cos(a), math.sin(a), 0),
+            Vector(look[1], look[2], look[3]), alpha, 0)
+    end
+end
+
 local function scanZones()
     local zones = {}
     local known = A.ZONES and A.ZONES[A.map]
@@ -1274,10 +1424,12 @@ local function scanZones()
             local mins, maxs = o + t:GetBoundingMins(), o + t:GetBoundingMaxs()
             local c = t:GetCenter()
             -- the floor under it (the volume often reaches below the ground)
-            local down = { startpos = c, endpos = Vector(c.x, c.y, mins.z - 64), mask = MASK_PLAYERSOLID }
+            local down = { startpos = c, endpos = Vector(c.x, c.y, mins.z - 64), mask = MASK_PLAYERSOLID,
+                ignore = Entities:GetLocalPlayer() }
             TraceLine(down)
             local floor = down.hit and math.max(down.pos.z, mins.z) or mins.z
-            table.insert(zones, { ent = t, id = zoneId(c), mins = mins, maxs = maxs, center = c, floor = floor })
+            table.insert(zones, { ent = t, id = zoneId(c), mins = mins, maxs = maxs, center = c, floor = floor,
+                sides = A.ExitSides(o), origin = o, yaw = t:GetAngles().y, lmins = t:GetBoundingMins(), lmaxs = t:GetBoundingMaxs() })
         end
     end
     A.zones = zones
@@ -1292,15 +1444,15 @@ end
 
 -- how far a point is from a zone's volume (0 inside it)
 local function zoneDistance(z, pt)
-    local c = Vector(math.max(z.mins.x, math.min(z.maxs.x, pt.x)), math.max(z.mins.y, math.min(z.maxs.y, pt.y)),
-        math.max(z.mins.z, math.min(z.maxs.z, pt.z)))
-    return (c - pt):Length()
+    local q, lo, hi = A.ToLocal(z.origin, z.yaw, pt), z.lmins, z.lmaxs
+    local c = Vector(math.max(lo.x, math.min(hi.x, q.x)), math.max(lo.y, math.min(hi.y, q.y)), math.max(lo.z, math.min(hi.z, q.z)))
+    return (c - q):Length()
 end
 
 local function insideZone(z, pt)
-    return pt.x >= z.mins.x - ZONE_PAD and pt.x <= z.maxs.x + ZONE_PAD
-        and pt.y >= z.mins.y - ZONE_PAD and pt.y <= z.maxs.y + ZONE_PAD
-        and pt.z >= z.mins.z - ZONE_PAD - 40 and pt.z <= z.maxs.z + ZONE_PAD
+    local q, lo, hi = A.ToLocal(z.origin, z.yaw, pt), z.lmins, z.lmaxs
+    return q.x >= lo.x - ZONE_PAD and q.x <= hi.x + ZONE_PAD and q.y >= lo.y - ZONE_PAD and q.y <= hi.y + ZONE_PAD
+        and q.z >= lo.z - ZONE_PAD - 40 and q.z <= hi.z + ZONE_PAD
 end
 
 local function findZone(id)
@@ -1345,7 +1497,12 @@ local function updateZones(now, p)
     local mine = nil
     for _, z in ipairs(A.zones) do
         if insideZone(z, feet) then
-            if A.zoneArmed[z.id] and not mine then mine = z.id end
+            if A.zoneArmed[z.id] and not mine and A.Carries(z, feet) then
+                mine = z.id
+                A.zoneSpot = { id = z.id, at = feet }
+            elseif z.sides then
+                A.ZoneFloor(z, p)                   -- (finds out if there's ground in the part that counts)
+            end
         elseif zoneDistance(z, feet) > ZONE_ARM then
             A.zoneArmed[z.id] = true
         end
@@ -1373,10 +1530,7 @@ function A.DrawZones(p)
         if A.zoneArmed[z.id] and d < far then
             local f = math.min(1, (far - d) / (far - ZONE_FULL))
             local look = inside and ZONE_INSIDE or waited and ZONE_WAITED or ZONE_EXIT
-            local o = Vector((z.mins.x + z.maxs.x) / 2, (z.mins.y + z.maxs.y) / 2, z.floor)
-            local hx, hy = (z.maxs.x - z.mins.x) / 2, (z.maxs.y - z.mins.y) / 2
-            DebugDrawBox(o, Vector(-hx, -hy, 1), Vector(hx, hy, 2), look[1], look[2], look[3],
-                math.floor(look[4] * f), 0)
+            for _, q in ipairs(A.ZoneFloor(z, p) or {}) do A.DrawPiece(z, q, look, math.floor(look[4] * f)) end
             local at = Vector(z.center.x, z.center.y, z.floor + 64)
             if not IS_VR and not inside and canSee(p, p:EyePosition(), at) then
                 local label = "LOADING ZONE"
@@ -1404,6 +1558,13 @@ local function goZone(id)
     -- the transition places you in the next map relative to its landmark using the activator, so the
     -- player has to be passed along (with no activator the level change silently stalls)
     local player = Entities:GetLocalPlayer()
+    -- (stepped out of the part that carries us since we counted as in it: back to where we stood)
+    local spot = A.zoneSpot
+    if player and spot and spot.id == z.id and not A.Carries(z, player:GetOrigin()) then A.MovePlayer(player, spot.at, 3) end
+    if A.World and A.World.Debug then
+        local o = player and player:GetOrigin() or Vector(0, 0, 0)
+        A.World.Debug("leaving from %.0f,%.0f,%.0f (carried: %s)", o.x, o.y, o.z, tostring(A.Carries(z, o)))
+    end
     DoEntFireByInstanceHandle(z.ent, "Enable", "", 0, player, player)
     DoEntFireByInstanceHandle(z.ent, "ChangeLevel", "", 0.05, player, player)
     -- if nothing happened (input ignored), fall back to gating after a few seconds

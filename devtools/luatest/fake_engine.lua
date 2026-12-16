@@ -26,6 +26,8 @@ FAKE = {
     sounds = {}, particles = {}, debugdraw = 0, boxes = {}, texts = {},
     gaps = {},           -- engine functions that were called but are only stubbed (name -> count)
     floor = nil,         -- if set, a z plane TraceLine hits (traces otherwise never hit anything)
+    ground = nil,        -- or a function (x, y) -> the ground's height there, nil for none
+    solid_player = nil,  -- traces straight down hit the player's hull too (unless ignored)
     outputlog = {},      -- F.record(ent, output) appends {ent, output, activator} here
 }
 local F = FAKE
@@ -116,7 +118,7 @@ local P = setmetatable({}, { __index = E })   -- player-only methods (GetHMDAvat
 P.__index = P
 
 local NPC_CLASSES = {}
-for c in ("npc_combine_s npc_zombie npc_antlion npc_headcrab npc_headcrab_black npc_headcrab_runner npc_headcrab_armored npc_headcrab_fast npc_manhack npc_turret_floor npc_barnacle npc_bullseye npc_enemyfinder npc_furniture npc_citizen npc_alyx npc_barney npc_vortigaunt"):gmatch("%S+") do NPC_CLASSES[c] = true end
+for c in ("npc_combine_s npc_zombie npc_antlion npc_headcrab npc_headcrab_black npc_headcrab_runner npc_headcrab_armored npc_headcrab_fast npc_manhack npc_turret_floor npc_barnacle npc_bullseye npc_enemyfinder npc_furniture npc_citizen npc_proxy npc_alyx npc_barney npc_vortigaunt"):gmatch("%S+") do NPC_CLASSES[c] = true end
 F.NPC_CLASSES = NPC_CLASSES
 local MAKERS = { npc_maker = true, npc_template_maker = true }
 
@@ -534,10 +536,22 @@ function SetPhysAngularVelocity(e, v) e._angvel = v end
 function TraceLine(t)
     t.hit, t.startsolid = false, false
     t.pos, t.fraction = t.endpos, 1
-    if F.floor and t.startpos and t.endpos then
+    local floor = F.floor
+    if F.ground and t.startpos then floor = F.ground(t.startpos.x, t.startpos.y) end
+    if F.solid_player and t.startpos and F.player and t.ignore ~= F.player then
+        local o = F.player:GetOrigin()
+        if math.abs(t.startpos.x - o.x) < 16 and math.abs(t.startpos.y - o.y) < 16 and t.startpos.z > o.z then
+            if t.startpos.z < o.z + 72 then
+                t.hit, t.startsolid, t.pos, t.fraction, t.enthit = true, true, t.startpos, 0, F.player
+                return true
+            end
+            floor = o.z + 72
+        end
+    end
+    if floor and t.startpos and t.endpos then
         local a, b = t.startpos.z, t.endpos.z
-        if (a >= F.floor and b <= F.floor) and a ~= b then
-            local f = (a - F.floor) / (a - b)
+        if (a >= floor and b <= floor) and a ~= b then
+            local f = (a - floor) / (a - b)
             t.hit, t.fraction = true, f
             t.pos = t.startpos + (t.endpos - t.startpos) * f
             t.normal = vec(0, 0, 1)
@@ -567,6 +581,10 @@ function DebugScreenTextPretty(_, _, _, text) F.debugdraw = F.debugdraw + 1; tab
 function DebugDrawBox(o, mins, maxs, r, g, b, a, dur)
     F.debugdraw = F.debugdraw + 1
     table.insert(F.boxes, { x = o.x, y = o.y, z = o.z, hx = maxs.x, hy = maxs.y, r = r, g = g, b = b, a = a, dur = dur, t = Time() })
+end
+function DebugDrawBoxDirection(o, mins, maxs, dir, rgb, a, dur)
+    DebugDrawBox(o, mins, maxs, rgb.x, rgb.y, rgb.z, a, dur)
+    F.boxes[#F.boxes].dir = math.deg(math.atan2(dir.y, dir.x))
 end
 function DebugDrawLine() F.debugdraw = F.debugdraw + 1 end
 function DebugDrawText(_, text) F.debugdraw = F.debugdraw + 1; table.insert(F.texts, text) end
